@@ -682,7 +682,10 @@ int TeleportToMissingPoint(Context& c, const CabbirdIl2CppApiV2& api) {
         if (!mover.Bound()) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: mover not bound"); return -1; }
         if (!mover.WorldReady(m)) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "ksa-tp: world not ready"); return -1; }
         const auto player = mover.Controlled(m);
-        if (!player) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: controlled player unavailable"); return -1; }
+        if (!player.entity || !player.data || !player.movement) {
+            Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: controlled player unavailable");
+            return -1;
+        }
         const auto pos = mover.Position(m, player);
         const int world = mover.CurrentWorld(m);
         Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "ksa-tp: world=" + std::to_string(world)
