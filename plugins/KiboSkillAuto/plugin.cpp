@@ -680,6 +680,7 @@ int TeleportToMissingPoint(Context& c, const CabbirdIl2CppApiV2& api) {
         azur::Mover mover;
         mover.Bind(m);
         if (!mover.Bound()) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: mover not bound"); return -1; }
+        if (!mover.WorldReady(m)) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "ksa-tp: world not ready"); return -1; }
         const auto player = mover.Controlled(m);
         if (!player) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: controlled player unavailable"); return -1; }
         const auto pos = mover.Position(m, player);
@@ -1112,9 +1113,11 @@ CabbirdStatusV1 CABBIRD_CALL GameUpdateWork(void* raw, const CabbirdIl2CppApiV2*
             c.refresh_timer = 0.0;
             const bool do_tables = force_tables || dirty_tbl;
             RefreshDisplayFromLua(c, *api, do_tables);
-            std::scoped_lock lock(c.display_mutex);
-            c.display = c.game_disp;
             const bool want_auto_capture = c.game_disp.autoCaptureWanted;
+            {
+                std::scoped_lock lock(c.display_mutex);
+                c.display = c.game_disp;
+            }
             if (want_auto_capture && !c.captureAuto) {
                 c.captureAuto = true;
                 c.captureAutoByAutoFill = true;
