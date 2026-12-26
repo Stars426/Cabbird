@@ -298,7 +298,6 @@ private:
             if (floor == static_cast<int>(kRankS)) return T("release.reason.rank", "S aptitude or better");
             return F("release.reason.rank_floor", "{0} aptitude or better", {nm});
         }
-        }
         return std::nullopt;
     }
     void Settle(Runtime& r, std::int32_t code, Clock::time_point now, const Note& note, const Note& problem) {
