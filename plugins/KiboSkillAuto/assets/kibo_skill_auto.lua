@@ -3195,6 +3195,17 @@ function M.stop(reason)
     state.autoFillCaptureTried = false
     state.autoFillEvoTried = false
     state.autoFillNextAt = 0.0
+    -- Stopping must also stop the evolution/hatch helpers: tick() drives them before the
+    -- running check, so leaving these set would keep them going after stop/unload.
+    state.evoAuto = false
+    state.evoRescanAt = nil
+    state.evoPageCheckAt = nil
+    state.evoPageCheckTries = 0
+    state.evoTried = {}
+    state.hatchAuto = false
+    state.hatchRescanAt = nil
+    state.hatchPending = false
+    state.hatchPendingChecks = 0
     set_phase("IDLE", reason or "已停止")
     add_log("停止：" .. (reason or "用户手动停止"))
     return "stopped"
