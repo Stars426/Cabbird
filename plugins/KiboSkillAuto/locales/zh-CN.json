@@ -94,6 +94,8 @@
     "wf.gift_only_summary": "好感度/剧情赠送奇波（图鉴 A/B 后缀，尚缺 {0} 只）",
     "tab.log": "日志",
     "log.completion_title": "自动挂机完成提示：",
-    "log.completion_empty": "还没有完成提示，点「开始自动挂机」并在结束后，这里会列出未完成奇波需要做的好感度/剧情任务或可孵的蛋"
+    "log.completion_empty": "还没有完成提示，点「开始自动挂机」并在结束后，这里会列出未完成奇波需要做的好感度/剧情任务或可孵的蛋",
+    "cfg.auto_evolve": "自动进化缺失图鉴（默认关）",
+    "cfg.auto_capture": "自动传送/捕捉缺失奇波（默认关）"
   }
 }

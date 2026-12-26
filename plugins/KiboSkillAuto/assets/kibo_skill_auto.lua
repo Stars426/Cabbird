@@ -397,6 +397,8 @@ local state = {
         castDelay = 0.15,
         exitWait = 1.00,
         stallLimit = 3,
+        autoEvolve = false,
+        autoCapture = false,
     },
     running = false,
     phase = "IDLE",
@@ -1204,7 +1206,13 @@ function M.scan(quiet)
                 local pid = tonumber(pget(function() return p.petId end) or pget(function() return p.id end))
                 local rr = pid and PET_RANK[pid]
                 local target = rr and missing_set[rr[1]]
-                if gid and target and pget(function() return pstore:isShowPetBoxEvoReddot(gid) end) then
+                -- Never auto-evolve a protected pet: locked, working/dispatched, or isWorking().
+                local locked = pget(function() return p.lock_state == true end) == true
+                local ws = tonumber(pget(function() return p.work_status end) or 0) or 0
+                local wb = tonumber(pget(function() return p.work_build end) or 0) or 0
+                local iw = (type(p.isWorking) == "function") and (pget(function() return p:isWorking() end) == true) or false
+                local protected = locked or ws ~= 0 or wb ~= 0 or iw
+                if gid and target and not protected and pget(function() return pstore:isShowPetBoxEvoReddot(gid) end) then
                     target.evoGuids = target.evoGuids or {}
                     target.evoGuids[#target.evoGuids + 1] = gid
                 end
@@ -3034,7 +3042,7 @@ function M.capture_followup()
     for _, it in ipairs(state.catalogList) do
         if not it.isDone and it.noHouse and (it.evoCount or 0) > 0 then evo = evo + 1 end
     end
-    if evo > 0 and not state.evoAuto then
+    if state.cfg.autoEvolve and evo > 0 and not state.evoAuto then
         M.evolve_missing_start()
         add_log("自动抓缺口收尾：已自动接上进化的缺口")
         return "started:进化"
@@ -3075,6 +3083,8 @@ function M.set_config(cfg)
     if type(cfg.castDelay) == "number" then state.cfg.castDelay = math.max(0.02, cfg.castDelay) end
     if type(cfg.exitWait) == "number" then state.cfg.exitWait = math.max(0.20, cfg.exitWait) end
     if type(cfg.stallLimit) == "number" then state.cfg.stallLimit = math.max(1, math.floor(cfg.stallLimit)) end
+    if type(cfg.autoEvolve) == "boolean" then state.cfg.autoEvolve = cfg.autoEvolve end
+    if type(cfg.autoCapture) == "boolean" then state.cfg.autoCapture = cfg.autoCapture end
     if #state.catalogList > 0 then
         build_workflow_from_list()
     end
@@ -3177,7 +3187,7 @@ function M.start()
         return "error"
     end
     if ret_code == "started" then
-        if not state.evoAuto then
+        if state.cfg.autoEvolve and not state.evoAuto then  -- opt-in only; default off
             state.evoAuto = true
             state.evoTried = {}
             state.evoRescanAt = nil
@@ -3349,7 +3359,7 @@ local function step_auto_fill(dt)
     end
 
     if not state.autoFillCaptureTried then
-        if (state.summary.noPathCount or 0) > 0 then
+        if state.cfg.autoCapture and (state.summary.noPathCount or 0) > 0 then
             state.autoFillCaptureTried = true
             state.autoFillCaptureWanted = true
             state.autoFillNextAt = state.totalClock + 2.0

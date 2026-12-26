@@ -94,6 +94,8 @@
     "wf.gift_only_summary": "好感度/劇情贈送奇波（圖鑑 A/B 後綴，尚缺 {0} 隻）",
     "tab.log": "日誌",
     "log.completion_title": "自動掛機完成提示：",
-    "log.completion_empty": "還沒有完成提示，點「開始自動掛機」並在結束後，這裡會列出未完成奇波需要做的好感度/劇情任務或可孵的蛋"
+    "log.completion_empty": "還沒有完成提示，點「開始自動掛機」並在結束後，這裡會列出未完成奇波需要做的好感度/劇情任務或可孵的蛋",
+    "cfg.auto_evolve": "自動進化缺失圖鑑（預設關）",
+    "cfg.auto_capture": "自動傳送/捕捉缺失奇波（預設關）"
   }
 }

@@ -46,7 +46,7 @@ constexpr auto kDungeonDiagPath = "dungeon_scan.txt";
 constexpr std::size_t kMaxOverrideBytes = 512u * 1024u;
 
 constexpr auto kSchema =
-    R"({"type":"object","required":["dungeonKeyword","dungeonIdOverride","enterMode","excludeWorking","allowDuplicateSpecies","swapDelay","enterWait","castDelay","exitWait","stallLimit"],"additionalProperties":false,"properties":{"farmMode":{"type":"integer","minimum":0,"maximum":1},"dungeonKeyword":{"type":"string","maxLength":120},"dungeonIdOverride":{"type":"integer","minimum":0,"maximum":2000000000},"enterMode":{"type":"integer","minimum":0,"maximum":3},"excludeWorking":{"type":"integer","minimum":0,"maximum":1},"allowDuplicateSpecies":{"type":"integer","minimum":0,"maximum":1},"swapDelay":{"type":"number","minimum":0.05,"maximum":10.0},"enterWait":{"type":"number","minimum":0.10,"maximum":20.0},"castDelay":{"type":"number","minimum":0.02,"maximum":10.0},"exitWait":{"type":"number","minimum":0.20,"maximum":20.0},"stallLimit":{"type":"integer","minimum":1,"maximum":20},"showDebugTab":{"type":"integer","minimum":0,"maximum":1}}})";
+    R"({"type":"object","required":["dungeonKeyword","dungeonIdOverride","enterMode","excludeWorking","swapDelay","enterWait","castDelay","exitWait","stallLimit"],"additionalProperties":false,"properties":{"farmMode":{"type":"integer","minimum":0,"maximum":1},"dungeonKeyword":{"type":"string","maxLength":120},"dungeonIdOverride":{"type":"integer","minimum":0,"maximum":2000000000},"enterMode":{"type":"integer","minimum":0,"maximum":3},"excludeWorking":{"type":"integer","minimum":0,"maximum":1},"autoEvolve":{"type":"integer","minimum":0,"maximum":1},"autoCapture":{"type":"integer","minimum":0,"maximum":1},"allowDuplicateSpecies":{"type":"integer","minimum":0,"maximum":1},"swapDelay":{"type":"number","minimum":0.05,"maximum":10.0},"enterWait":{"type":"number","minimum":0.10,"maximum":20.0},"castDelay":{"type":"number","minimum":0.02,"maximum":10.0},"exitWait":{"type":"number","minimum":0.20,"maximum":20.0},"stallLimit":{"type":"integer","minimum":1,"maximum":20},"showDebugTab":{"type":"integer","minimum":0,"maximum":1}}})";
 
 struct Settings {
     int farmMode{0};  // 0=Daily Entrust (Lv1), 1=Abyss (Suliu I fast retry)
@@ -62,6 +62,8 @@ struct Settings {
     float exitWait{1.00f};
     std::uint32_t stallLimit{3};
     int showDebugTab{0};  // Default hidden; user can enable from Control tab.
+    int autoEvolve{0};  // default OFF: automatic evolution of missing catalogue entries
+    int autoCapture{0}; // default OFF: automatic teleport/capture of missing entries
 };
 
 std::string EscapeJsonString(std::string_view sv) {
@@ -129,7 +131,7 @@ std::string SerializeSettings(const Settings& s) {
     char tail[384]{};
     const int n = std::snprintf(
         tail, sizeof(tail),
-        R"(","dungeonIdOverride":%u,"enterMode":%d,"excludeWorking":%d,"allowDuplicateSpecies":%d,"swapDelay":%.2f,"enterWait":%.2f,"castDelay":%.2f,"exitWait":%.2f,"stallLimit":%u,"showDebugTab":%d})",
+        R"(","dungeonIdOverride":%u,"enterMode":%d,"excludeWorking":%d,"allowDuplicateSpecies":%d,"swapDelay":%.2f,"enterWait":%.2f,"castDelay":%.2f,"exitWait":%.2f,"stallLimit":%u,"showDebugTab":%d,"autoEvolve":%d,"autoCapture":%d})",
         static_cast<unsigned>(s.dungeonIdOverride),
         std::clamp(s.enterMode, 0, 3),
         s.excludeWorking ? 1 : 0,
@@ -139,7 +141,9 @@ std::string SerializeSettings(const Settings& s) {
         std::clamp(s.castDelay, 0.02f, 10.0f),
         std::clamp(s.exitWait, 0.20f, 20.0f),
         static_cast<unsigned>(std::clamp(s.stallLimit, 1u, 20u)),
-        s.showDebugTab ? 1 : 0);
+        s.showDebugTab ? 1 : 0,
+        s.autoEvolve ? 1 : 0,
+        s.autoCapture ? 1 : 0);
     if (n <= 0 || static_cast<std::size_t>(n) >= sizeof(tail)) {
         return "{}";
     }
@@ -248,6 +252,8 @@ void ParseSettings(const CabbirdJsonServiceV1* json, std::string_view doc, Setti
         out.stallLimit = static_cast<std::uint32_t>(std::clamp(static_cast<int>(d), 1, 20));
     }
     if (ReadJsonNumber(json, root.Raw(), "showDebugTab", d)) out.showDebugTab = (d != 0.0) ? 1 : 0;
+    if (ReadJsonNumber(json, root.Raw(), "autoEvolve", d)) out.autoEvolve = (d != 0.0) ? 1 : 0;
+    if (ReadJsonNumber(json, root.Raw(), "autoCapture", d)) out.autoCapture = (d != 0.0) ? 1 : 0;
 }
 
 struct WorkflowRow {
@@ -509,7 +515,7 @@ void PushConfigToLua(Context& c, const CabbirdIl2CppApiV2& api) {
         buf, sizeof(buf),
         "local m=rawget(_G,'KiboSkillAuto'); if not m then return 'missing' end; "
         "m.set_config({farmMode=%d,dungeonKeyword=\"%s\",dungeonIdOverride=%u,enterMode=%d,"
-        "excludeWorking=%s,allowDuplicateSpecies=%s,"
+        "excludeWorking=%s,allowDuplicateSpecies=%s,autoEvolve=%s,autoCapture=%s,"
         "swapDelay=%.3f,enterWait=%.3f,castDelay=%.3f,exitWait=%.3f,stallLimit=%u}); "
         "return 'ok'",
         s.farmMode ? 1 : 0,
@@ -518,6 +524,8 @@ void PushConfigToLua(Context& c, const CabbirdIl2CppApiV2& api) {
         std::clamp(s.enterMode, 0, 3),
         s.excludeWorking ? "true" : "false",
         s.allowDuplicateSpecies ? "true" : "false",
+        s.autoEvolve ? "true" : "false",
+        s.autoCapture ? "true" : "false",
         std::clamp(s.swapDelay, 0.05f, 10.0f),
         std::clamp(s.enterWait, 0.10f, 20.0f),
         std::clamp(s.castDelay, 0.02f, 10.0f),
@@ -673,6 +681,7 @@ int TeleportToMissingPoint(Context& c, const CabbirdIl2CppApiV2& api) {
         mover.Bind(m);
         if (!mover.Bound()) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: mover not bound"); return -1; }
         const auto player = mover.Controlled(m);
+        if (!player) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-tp: controlled player unavailable"); return -1; }
         const auto pos = mover.Position(m, player);
         const int world = mover.CurrentWorld(m);
         Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "ksa-tp: world=" + std::to_string(world)
@@ -846,6 +855,13 @@ void TickCaptureAuto(Context& c, const CabbirdIl2CppApiV2& api) {
         return;
     }
     const int tp = TeleportToMissingPoint(c, api);
+    if (tp < 0 && c.captureAutoMisses > 3) {
+        Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-cap-auto: teleport failed repeatedly, stopped");
+        c.captureAuto = false;
+        NotifyAutoCaptureDone(c, api, "tp-failed");
+        TryCaptureFollowup(c, api);
+        return;
+    }
     if (tp > 0) { c.captureAutoAt = now + std::chrono::seconds(3); }
     else if (tp == 0) {
         Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "ksa-cap-auto: no remaining missing spawn point in this world, stopped");
@@ -1358,6 +1374,14 @@ void DrawControlTab(Context& c, const CabbirdUiServiceV1* ui, const DisplaySnaps
 
     if (ui->checkbox(ui->user, StringView(c.text.Text("cfg.exclude_working", "Exclude working/dispatched Kibos")),
                      &cfg.excludeWorking)) {
+        changed = true;
+    }
+    if (ui->checkbox(ui->user, StringView(c.text.Text("cfg.auto_evolve", "Auto-evolve missing entries (default off)")),
+                     &cfg.autoEvolve)) {
+        changed = true;
+    }
+    if (ui->checkbox(ui->user, StringView(c.text.Text("cfg.auto_capture", "Auto-capture/teleport missing entries (default off)")),
+                     &cfg.autoCapture)) {
         changed = true;
     }
     if (ui->slider_float) {
