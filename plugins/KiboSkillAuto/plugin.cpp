@@ -38,7 +38,7 @@ namespace native = cabbird::plugins::native;
 constexpr auto kPluginId = "mayuzumi.kibo-skill-auto";
 constexpr auto kPluginName = "Kibo Skill Auto";
 constexpr auto kPluginAuthor = "mayuzumi";
-constexpr auto kPluginVersion = "1.0.0";
+constexpr auto kPluginVersion = "1.0.1";
 constexpr auto kConfigId = "kibo-skill-auto-settings";
 constexpr std::uint32_t kConfigVersion = 1;
 constexpr auto kOverrideScriptPath = "override.lua";
@@ -204,21 +204,17 @@ bool ReadJsonBool(const CabbirdJsonServiceV1* json, CabbirdGenerationHandleV1 ro
     return true;
 }
 
-bool ReadJsonString(const CabbirdJsonServiceV1* json, CabbirdGenerationHandleV1 root, const char* key,
-                    std::string& out_val) {
-    if (!json->string_value) return false;
-    CabbirdGenerationHandleV1 child{};
-    if (!Succeeded(json->object_find(json->user, root, StringView(key), &child)) || !child.id) return false;
-    JsonHandle guard(json, child);
+bool ReadJsonStringAt(const CabbirdJsonServiceV1* json, CabbirdGenerationHandleV1 node, std::string& out_val) {
+    if (!json || !json->string_value || !json->kind) return false;
     std::uint32_t kind{};
-    if (!Succeeded(json->kind(json->user, child, &kind)) || kind != CABBIRD_JSON_V1_STRING) return false;
+    if (!Succeeded(json->kind(json->user, node, &kind)) || kind != CABBIRD_JSON_V1_STRING) return false;
     std::size_t size = 0;
-    const auto probe = json->string_value(json->user, child, nullptr, &size);
+    const auto probe = json->string_value(json->user, node, nullptr, &size);
     if ((!Succeeded(probe) && probe.code != CABBIRD_STATUS_V1_BUFFER_TOO_SMALL) || size == 0 || size > 65536) {
         return false;
     }
     std::string buf(size, '\0');
-    if (!Succeeded(json->string_value(json->user, child, buf.data(), &size))) return false;
+    if (!Succeeded(json->string_value(json->user, node, buf.data(), &size))) return false;
     if (size > 0 && size <= buf.size() && buf[size - 1] == '\0') {
         buf.resize(size - 1);
     } else {
@@ -226,6 +222,15 @@ bool ReadJsonString(const CabbirdJsonServiceV1* json, CabbirdGenerationHandleV1 
     }
     out_val = std::move(buf);
     return true;
+}
+
+bool ReadJsonString(const CabbirdJsonServiceV1* json, CabbirdGenerationHandleV1 root, const char* key,
+                    std::string& out_val) {
+    if (!json || !json->string_value || !json->object_find || !json->kind) return false;
+    CabbirdGenerationHandleV1 child{};
+    if (!Succeeded(json->object_find(json->user, root, StringView(key), &child)) || !child.id) return false;
+    JsonHandle guard(json, child);
+    return ReadJsonStringAt(json, child, out_val);
 }
 
 void ParseSettings(const CabbirdJsonServiceV1* json, std::string_view doc, Settings& out) {
@@ -274,6 +279,31 @@ struct CatalogRow {
     std::string acq;
 };
 
+// Hints are produced by Lua as structured data (never pre-rendered text) so that
+// the UI can localize every part through the plugin catalog.
+struct HatchHintEgg {
+    std::string name;
+    int chance{0};
+    bool guaranteed{false};
+    bool exchange{false};
+};
+
+struct HatchHintRow {
+    std::string name;
+    bool capturable{false};
+    bool viaBase{false};
+    int more{0};
+    int held{0};
+    std::vector<HatchHintEgg> eggs;
+};
+
+struct CompletionReport {
+    std::string kind{"none"};
+    int missing{0};
+    std::vector<std::string> giftNames;
+    std::vector<HatchHintRow> hatch;
+};
+
 struct DisplaySnapshot {
     bool luaStarted{false};
     bool luaInstalled{false};
@@ -316,12 +346,10 @@ struct DisplaySnapshot {
     int idlePets{0};
     int workingPets{0};
     bool autoCaptureWanted{false};
-    int hatchHintCount{0};
-    std::string completionHints;
     int giftOnlyCount{0};
     int specialBossCount{0};
     int periodicBossCount{0};
-    std::string hatchHints;
+    CompletionReport completion;
 
     std::vector<WorkflowRow> workflow;
     std::vector<CatalogRow> catalog;
@@ -400,10 +428,6 @@ enum class Action : std::uint32_t {
     RefreshTables = 10,
     StepActivate = 11,
     StepRetry = 12,
-    EvolveMissing = 13,
-    HatchMissing = 14,
-    ProbeNearby = 15,
-    CaptureAuto = 16,
 };
 
 struct Context {
@@ -579,6 +603,95 @@ bool EnsureLuaInstalled(Context& c, const CabbirdIl2CppApiV2& api, bool force_re
     return true;
 }
 
+void ParseHatchHintRows(const CabbirdJsonServiceV1* json, CabbirdGenerationHandleV1 array,
+                        std::vector<HatchHintRow>& out) {
+    out.clear();
+    if (!json || !json->kind || !json->object_find || !json->array_size || !json->array_item) return;
+    std::uint32_t kind{};
+    if (!Succeeded(json->kind(json->user, array, &kind)) || kind != CABBIRD_JSON_V1_ARRAY) return;
+    std::size_t count = 0;
+    if (!Succeeded(json->array_size(json->user, array, &count))) return;
+    count = (std::min)(count, static_cast<std::size_t>(200));
+    for (std::size_t i = 0; i < count; ++i) {
+        CabbirdGenerationHandleV1 item{};
+        if (!Succeeded(json->array_item(json->user, array, i, &item)) || !item.id) continue;
+        JsonHandle item_guard(json, item);
+        HatchHintRow row;
+        if (!ReadJsonString(json, item, "name", row.name)) continue;
+        bool flag = false;
+        if (ReadJsonBool(json, item, "capturable", flag)) row.capturable = flag;
+        if (ReadJsonBool(json, item, "viaBase", flag)) row.viaBase = flag;
+        double number = 0.0;
+        if (ReadJsonNumber(json, item, "more", number)) row.more = static_cast<int>(number);
+        if (ReadJsonNumber(json, item, "held", number)) row.held = static_cast<int>(number);
+        CabbirdGenerationHandleV1 eggs{};
+        if (Succeeded(json->object_find(json->user, item, StringView("eggs"), &eggs)) && eggs.id) {
+            JsonHandle eggs_guard(json, eggs);
+            std::uint32_t egg_kind{};
+            if (Succeeded(json->kind(json->user, eggs, &egg_kind)) && egg_kind == CABBIRD_JSON_V1_ARRAY) {
+                std::size_t egg_count = 0;
+                if (Succeeded(json->array_size(json->user, eggs, &egg_count))) {
+                    egg_count = (std::min)(egg_count, static_cast<std::size_t>(32));
+                    for (std::size_t j = 0; j < egg_count; ++j) {
+                        CabbirdGenerationHandleV1 node{};
+                        if (!Succeeded(json->array_item(json->user, eggs, j, &node)) || !node.id) continue;
+                        JsonHandle node_guard(json, node);
+                        HatchHintEgg egg;
+                        if (!ReadJsonString(json, node, "name", egg.name)) continue;
+                        bool egg_flag = false;
+                        if (ReadJsonBool(json, node, "guaranteed", egg_flag)) egg.guaranteed = egg_flag;
+                        if (ReadJsonBool(json, node, "exchange", egg_flag)) egg.exchange = egg_flag;
+                        double chance = 0.0;
+                        if (ReadJsonNumber(json, node, "chance", chance)) egg.chance = static_cast<int>(chance);
+                        row.eggs.push_back(std::move(egg));
+                    }
+                }
+            }
+        }
+        out.push_back(std::move(row));
+    }
+}
+
+void ParseCompletionReport(Context& c, CabbirdGenerationHandleV1 root, DisplaySnapshot& d) {
+    if (!c.json || !c.json->kind || !c.json->object_find || !c.json->array_size || !c.json->array_item) return;
+    CabbirdGenerationHandleV1 node{};
+    if (!Succeeded(c.json->object_find(c.json->user, root, StringView("completionReport"), &node)) || !node.id) return;
+    JsonHandle node_guard(c.json, node);
+    std::uint32_t kind{};
+    if (!Succeeded(c.json->kind(c.json->user, node, &kind)) || kind != CABBIRD_JSON_V1_OBJECT) return;
+    CompletionReport report;
+    std::string text;
+    if (ReadJsonString(c.json, node, "kind", text)) report.kind = std::move(text);
+    double number = 0.0;
+    if (ReadJsonNumber(c.json, node, "missing", number)) report.missing = static_cast<int>(number);
+
+    CabbirdGenerationHandleV1 names{};
+    if (Succeeded(c.json->object_find(c.json->user, node, StringView("giftNames"), &names)) && names.id) {
+        JsonHandle names_guard(c.json, names);
+        std::uint32_t names_kind{};
+        if (Succeeded(c.json->kind(c.json->user, names, &names_kind)) && names_kind == CABBIRD_JSON_V1_ARRAY) {
+            std::size_t count = 0;
+            if (Succeeded(c.json->array_size(c.json->user, names, &count))) {
+                count = (std::min)(count, static_cast<std::size_t>(200));
+                for (std::size_t i = 0; i < count; ++i) {
+                    CabbirdGenerationHandleV1 item{};
+                    if (!Succeeded(c.json->array_item(c.json->user, names, i, &item)) || !item.id) continue;
+                    JsonHandle item_guard(c.json, item);
+                    std::string name;
+                    if (ReadJsonStringAt(c.json, item, name)) report.giftNames.push_back(std::move(name));
+                }
+            }
+        }
+    }
+
+    CabbirdGenerationHandleV1 hatch{};
+    if (Succeeded(c.json->object_find(c.json->user, node, StringView("hatch"), &hatch)) && hatch.id) {
+        JsonHandle hatch_guard(c.json, hatch);
+        ParseHatchHintRows(c.json, hatch, report.hatch);
+    }
+    d.completion = std::move(report);
+}
+
 void ParseSnapshotJson(Context& c, std::string_view doc, DisplaySnapshot& d) {
     if (!c.json || !c.json->parse || !c.json->release || !c.json->object_find || !c.json->kind) return;
     CabbirdGenerationHandleV1 root_h{};
@@ -597,12 +710,10 @@ void ParseSnapshotJson(Context& c, std::string_view doc, DisplaySnapshot& d) {
     if (ReadJsonBool(c.json, root.Raw(), "loadingDone", bv)) d.loadingDone = bv;
     if (ReadJsonBool(c.json, root.Raw(), "ctrlValid", bv)) d.ctrlValid = bv;
     if (ReadJsonBool(c.json, root.Raw(), "autoCaptureWanted", bv)) d.autoCaptureWanted = bv;
-    if (ReadJsonNumber(c.json, root.Raw(), "hatchHintCount", dv)) d.hatchHintCount = static_cast<int>(dv);
     if (ReadJsonNumber(c.json, root.Raw(), "giftOnlyCount", dv)) d.giftOnlyCount = static_cast<int>(dv);
     if (ReadJsonNumber(c.json, root.Raw(), "specialBossCount", dv)) d.specialBossCount = static_cast<int>(dv);
     if (ReadJsonNumber(c.json, root.Raw(), "periodicBossCount", dv)) d.periodicBossCount = static_cast<int>(dv);
-    if (ReadJsonString(c.json, root.Raw(), "hatchHints", sv)) d.hatchHints = std::move(sv);
-    if (ReadJsonString(c.json, root.Raw(), "completionHints", sv)) d.completionHints = std::move(sv);
+    ParseCompletionReport(c, root.Raw(), d);
 
     if (ReadJsonString(c.json, root.Raw(), "phase", sv)) d.phase = std::move(sv);
     if (ReadJsonString(c.json, root.Raw(), "phaseDetail", sv)) d.phaseDetail = std::move(sv);
@@ -717,50 +828,6 @@ int TeleportToMissingPoint(Context& c, const CabbirdIl2CppApiV2& api) {
         return 1;
     } catch (const std::exception& e) {
         Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, std::string("ksa-tp error: ") + e.what());
-        return -1;
-    }
-}
-
-int ProbeNearbyMissing(Context& c, const CabbirdIl2CppApiV2& api) {
-    const auto tsv = c.lua.DoString(api,
-        "local m=rawget(_G,'KiboSkillAuto'); return m and m.get_catalog_tsv(4,'') or ''", "ksa_nearby_missing");
-    if (!tsv.ok) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "nearby-missing: no missing tsv: " + tsv.error); return -1; }
-    std::set<std::int32_t> missing;
-    for (const auto& line : SplitLines(tsv.value)) {
-        const auto cols = SplitTabs(line);
-        if (cols.size() < 8 || cols[7] != "1") continue;
-        const auto pid = std::atoi(cols[1].c_str());
-        if (pid > 0) missing.insert(pid);
-    }
-    if (missing.empty()) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "nearby-missing: no capture candidates in tsv"); return 0; }
-    try {
-        native::Runtime r(api);
-        auto* list = r.Invoke(r.Method(native::kCaptureEntities, "GetAllMonsters",
-            "System.Collections.Generic.List<Lens.Gameplay.Modules.BigWorld.EntityHandle>", {}, true), nullptr, {});
-        if (!list) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "nearby-missing: GetAllMonsters returned null"); return -1; }
-        auto* cls = r.Api().v1.il2cpp_object_get_class(list);
-        const int count = r.Value<int>(r.Invoke(r.Method(cls, "get_Count", "System.Int32", {}), list, {}));
-        int found = 0, readable = 0;
-        for (int i = 0; i < count && i < 100000; ++i) {
-            auto* handle = r.Invoke(r.Method(cls, "get_Item", native::kCaptureHandle, {"System.Int32"}), list, {&i});
-            auto creature = native::ReadCaptureCreature(r, handle);
-            if (!creature) continue;
-            ++readable;
-            if (missing.contains(creature->petId)) {
-                ++found;
-                if (found <= 12) {
-                    Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "nearby-missing: pet=" + std::to_string(creature->petId)
-                        + " " + creature->name + " entity=" + std::to_string(creature->entityId)
-                        + " catchable=" + (creature->catchable ? "1" : "0")
-                        + " hp=" + std::to_string(creature->hp) + "/" + std::to_string(creature->totalHp));
-                }
-            }
-        }
-        Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, "nearby-missing: total=" + std::to_string(count)
-            + " readable=" + std::to_string(readable) + " found=" + std::to_string(found) + " gaps=" + std::to_string(missing.size()));
-        return found;
-    } catch (const std::exception& e) {
-        Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, std::string("nearby-missing native error: ") + e.what());
         return -1;
     }
 }
@@ -958,47 +1025,6 @@ CabbirdStatusV1 CABBIRD_CALL GameUpdateWork(void* raw, const CabbirdIl2CppApiV2*
                     force_refresh = true;
                     force_tables = true;
                     break;
-                case Action::EvolveMissing: {
-                    const auto evo = c.lua.DoString(*api,
-                        "local m=rawget(_G,'KiboSkillAuto'); return m and m.evolve_missing_start() or 'missing'", "ksa_evo_missing");
-                    if (!evo.ok) {
-                        c.game_disp.lastError = "Evolve missing failed: " + evo.error;
-                        Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, c.game_disp.lastError);
-                    }
-                    force_refresh = true;
-                    force_tables = true;
-                    break;
-                }
-                case Action::HatchMissing: {
-                    const auto hatch = c.lua.DoString(*api,
-                        "local m=rawget(_G,'KiboSkillAuto'); return m and m.hatch_missing_start() or 'missing'", "ksa_hatch_missing");
-                    if (!hatch.ok) {
-                        c.game_disp.lastError = "Hatch missing failed: " + hatch.error;
-                        Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, c.game_disp.lastError);
-                    }
-                    force_refresh = true;
-                    force_tables = true;
-                    break;
-                }
-                case Action::ProbeNearby: {
-                    static_cast<void>(c.lua.DoString(*api,
-                        "local m=rawget(_G,'KiboSkillAuto'); if m and m.scan then m.scan(true) end", "ksa_probe_nearby_scan"));
-                    try { static_cast<void>(ProbeNearbyMissing(c, *api)); }
-                    catch (const std::exception& e) { Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, std::string("Nearby probe failed: ") + e.what()); }
-                    force_refresh = true;
-                    break;
-                }
-                case Action::CaptureAuto: {
-                    c.captureAuto = !c.captureAuto;
-                    c.captureAutoByAutoFill = false;
-                    c.captureAutoMisses = 0;
-                    if (c.captureAuto) c.captureTriedPointIndices.clear();
-                    c.captureAutoAt = std::chrono::steady_clock::now();
-                    Log(c, CABBIRD_CORE_LOG_LEVEL_V1_INFO, c.captureAuto ? "ksa-cap-auto: started" : "ksa-cap-auto: stopped by user");
-                    if (!c.captureAuto) NotifyAutoCaptureDone(c, *api, "manual");
-                    force_refresh = true;
-                    break;
-                }
                 case Action::SearchDungeon: {
                     std::string kw;
                     {
@@ -1595,13 +1621,84 @@ void DrawWorkflowTab(Context& c, const CabbirdUiServiceV1* ui, const DisplaySnap
     }
 }
 
+std::string BuildHatchHintRow(Context& c, const HatchHintRow& row) {
+    std::string line;
+    if (row.capturable) line += c.text.Text("hint.hatch_capturable_prefix", "[Capturable or hatchable] ");
+    line += row.name;
+    line += " \xE2\x86\x90 ";  // left arrow, same separator as before
+    const std::string separator = c.text.Text("hint.list_sep", ", ");
+    for (std::size_t i = 0; i < row.eggs.size(); ++i) {
+        const auto& egg = row.eggs[i];
+        if (i > 0) line += separator;
+        const std::string suffix = egg.exchange
+            ? c.text.Text("hint.egg_exchange", ", via exchange")
+            : std::string();
+        if (egg.guaranteed) {
+            const std::array<std::string_view, 2> args{egg.name, suffix};
+            line += c.text.Format("hint.egg_guaranteed", "{0} (guaranteed{1})", args);
+        } else {
+            const std::string chance = std::to_string(egg.chance);
+            const std::array<std::string_view, 3> args{egg.name, chance, suffix};
+            line += c.text.Format("hint.egg_chance", "{0} ({1}%{2})", args);
+        }
+    }
+    if (row.more > 0) {
+        const std::string more = std::to_string(row.more);
+        const std::array<std::string_view, 1> args{more};
+        line += c.text.Format("hint.hatch_more", " ({0} candidate eggs in total)", args);
+    }
+    if (row.held > 0) {
+        const std::string held = std::to_string(row.held);
+        const std::array<std::string_view, 1> args{held};
+        line += c.text.Format("hint.hatch_held", "; {0} candidate eggs in bag", args);
+    }
+    if (row.viaBase) line += c.text.Text("hint.hatch_via_base", " (hatch the base form, then evolve)");
+    return line;
+}
+
+std::string BuildCompletionHints(Context& c, const CompletionReport& report) {
+    if (report.kind == "all_done") {
+        return c.text.Text("hint.all_done",
+            "Auto-run complete: all Kibo catalog active-skill tasks are done, nothing left to do");
+    }
+    if (report.kind != "todo") return {};
+    std::string out;
+    {
+        const std::string missing = std::to_string(report.missing);
+        const std::array<std::string_view, 1> args{missing};
+        out = c.text.Format("hint.remaining",
+            "Auto-run complete: {0} kinds of no-cottage catalogue entries are still unfinished", args);
+    }
+    if (!report.giftNames.empty()) {
+        out += "\n\n";
+        out += c.text.Text("hint.gift_title", "Affinity / story tasks");
+        out += "\n";
+        const std::string separator = c.text.Text("hint.list_sep", ", ");
+        for (std::size_t i = 0; i < report.giftNames.size(); ++i) {
+            if (i > 0) out += separator;
+            out += report.giftNames[i];
+        }
+    }
+    if (!report.hatch.empty()) {
+        out += "\n\n";
+        out += c.text.Text("hint.hatch_title",
+            "Hatchable from eggs (capture or evolve first when possible)");
+        for (const auto& row : report.hatch) {
+            out += "\n";
+            out += BuildHatchHintRow(c, row);
+        }
+    }
+    return out;
+}
+
 void DrawLogTab(Context& c, const CabbirdUiServiceV1* ui, const DisplaySnapshot& d) {
     ui->text(ui->user, StringView(c.text.Text("log.completion_title", "Auto-run completion to-do:")));
-    if (d.completionHints.empty()) {
+    const std::string completion_hints = BuildCompletionHints(c, d.completion);
+    if (completion_hints.empty()) {
         ui->text_wrapped(ui->user, StringView(c.text.Text("log.completion_empty",
             "Nothing yet. After Start Auto ends, this page lists unfinished Kibos and their affinity/story or egg paths.")));
     } else {
-        ui->text_wrapped(ui->user, StringView(d.completionHints));
+        ui->text_wrapped(ui->user, StringView(completion_hints));
     }
 
     ui->separator(ui->user);

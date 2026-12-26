@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "id": "mayuzumi.kibo-skill-auto",
   "name": "Kibo Skill Auto",
-  "description": "Reads Kibo catalog active-skill tasks and cottage storage, builds a 3-slot farming workflow (supports duplicate species), and automates active-skill casts via Daily Entrust Lv1 or Abyss Suliu I (independent formation + one-click retry) until 50 casts are complete.",
+  "description": "Reads Kibo catalog active-skill tasks and cottage storage, builds a 3-slot farming workflow (supports duplicate species), and automates active-skill casts via Daily Entrust Lv1 or Abyss Suliu I (independent formation + one-click retry) until 50 casts are complete. Also lists no-cottage catalogue entries with acquisition paths and offers opt-in auto-evolve / auto-capture (default off).",
   "author": "mayuzumi",
   "license": "AGPL-3.0-only",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "entry": "plugin.dll",
   "api": {
     "major": 1,

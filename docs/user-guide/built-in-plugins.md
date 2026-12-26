@@ -42,7 +42,7 @@
 | 特殊宿舍服装（SpecialDormOutfit） | `cabbird.special-dorm-outfit` | Lazarites | 自动发现专属宿舍造型，确认拥有后外穿，特定造型支持衣物贴合与分部位不透明度 |
 | 奇波家园（Home Inventory） | `carolbicsi.home-inventory` | CarolBicsi | 背包、种子、建筑与奇波资料导出，筛选并确认分批放生 |
 | 奇波放生（Kibo Release） | `cabbird.kibo-release` | Cabbird / Sakuya | 按规则放生、批量锁定或解锁仓库奇波，并导出包裹、家园与奇波数据 |
-| 奇波技能图鉴自动机（Kibo Skill Auto） | `mayuzumi.kibo-skill-auto` | mayuzumi | 读取图鉴主动技能任务与小屋闲置奇波，编排 3 槽工作流（支持同种奇波、默认排除打工奇波），支持日常委托（银光闪闪 Lv1）与日渡尘影（塑流圜影Ⅰ，独立编队不改大世界队伍 + 一键重开）双方案循环施放主动技能直到满 50 次 |
+| 奇波技能图鉴自动机（Kibo Skill Auto） | `mayuzumi.kibo-skill-auto` | mayuzumi | 读取图鉴主动技能任务与小屋闲置奇波，编排 3 槽工作流（支持同种奇波、默认排除打工奇波），支持日常委托（银光闪闪 Lv1）与日渡尘影（塑流圜影Ⅰ，独立编队不改大世界队伍 + 一键重开）双方案循环施放主动技能直到满 50 次；图鉴显示「小屋没有」与获取途径，挂机结束后列出缺口待办，可开启默认关闭的自动进化与自动捕捉 |
 | 家园自动化（Home Automation） | `cabbird.home-automation` | Cabbird / Sakuya / YuFermion (Kibo Care) | 浇水、收获、补种、牧场与家园奖励，石磨加工作物，孵蛋、烹饪与制作商品，耕作、出售与奇波抚摸 |
 | 奇波日报（Kibo Daily） | `cabbird.special-kibo-daily` | Stars426 | 记录每天新获得的特殊奇波、普通奇波与孵蛋奇波，按本地时间 04:00 重置并查看详情 |
 

@@ -422,8 +422,8 @@ local state = {
     autoFillCaptureTried = false,
     autoFillEvoTried = false,
     hatchHintCount = 0,
-    hatchHints = "",
-    completionHints = "",
+    hatchHintRows = {},
+    completionReport = { kind = "none" },
     autoFillNextAt = 0.0,
     inDungeon = false,
     inAbyss = false,
@@ -1281,7 +1281,7 @@ function M.scan(quiet)
             return a.cid < b.cid
         end)
     end
-    local hint_lines, hatch_only_cnt = {}, 0
+    local hint_rows, hatch_only_cnt = {}, 0
     for _, it in ipairs(list) do
         it.hatchOnly = HATCH_ONLY_SPECIES[it.petId] == true
         local base = hatch_base_pid(it.petId)
@@ -1289,7 +1289,7 @@ function M.scan(quiet)
         it.eggSource = (cands ~= nil and #cands > 0)
         local can_hatch_hint = it.hatchOnly or it.specialBoss or it.periodicBoss or (it.worldCapture and not it.giftOnly)
         if not it.isDone and it.noHouse and it.evoCount == 0 and can_hatch_hint then
-            local parts, seen, shown = {}, {}, 0
+            local eggs, seen, shown = {}, {}, 0
             if cands then
                 for i = 1, #cands do
                     local c = cands[i]
@@ -1297,30 +1297,34 @@ function M.scan(quiet)
                         local nm = get_egg_name(gtpl, c.cid)
                         if not seen[nm] then
                             seen[nm] = true
-                            local prob = c.weight >= 10000 and "必出" or string.format("%d%%", math.floor(c.weight / 100 + 0.5))
-                            local exch = nm:find("恒光", 1, true) and "，兑换获得" or ""
-                            parts[#parts + 1] = string.format("%s(%s%s)", nm, prob, exch)
+                            local egg = { name = nm, exchange = nm:find("恒光", 1, true) ~= nil }
+                            if c.weight >= 10000 then
+                                egg.guaranteed = true
+                            else
+                                egg.chance = math.floor(c.weight / 100 + 0.5)
+                            end
+                            eggs[#eggs + 1] = egg
                             shown = shown + 1
                             if shown >= 5 then break end
                         end
                     end
                 end
             end
-            local via = base ~= it.petId and "（先孵基础形态再进化）" or ""
-            local more = cands and #cands > shown and string.format(" 共%d种候选蛋", #cands) or ""
-            local held = it.eggCount > 0 and string.format("；袋中候选蛋%d", it.eggCount) or ""
-            if #parts > 0 then
-                local prefix = ""
-                if it.worldCapture and not it.hatchOnly and not it.specialBoss and not it.periodicBoss then
-                    prefix = "【可捕捉，也可孵】"
-                end
-                hint_lines[#hint_lines + 1] = prefix .. it.name .. " ← " .. table.concat(parts, "、") .. more .. held .. via
+            if #eggs > 0 then
+                hint_rows[#hint_rows + 1] = {
+                    name = it.name,
+                    capturable = it.worldCapture and not it.hatchOnly and not it.specialBoss and not it.periodicBoss,
+                    viaBase = base ~= it.petId,
+                    more = cands and #cands > shown and #cands or 0,
+                    held = it.eggCount or 0,
+                    eggs = eggs,
+                }
                 hatch_only_cnt = hatch_only_cnt + 1
             end
         end
     end
     state.hatchHintCount = hatch_only_cnt
-    state.hatchHints = table.concat(hint_lines, "\n")
+    state.hatchHintRows = hint_rows
     local gift_only_cnt, special_boss_cnt, periodic_boss_cnt = 0, 0, 0
     for _, it in ipairs(list) do
         if not it.isDone and it.noHouse then
@@ -3120,7 +3124,7 @@ function M.start()
         state.autoFill = true
         state.autoFillCaptureWanted = false
         state.autoFillNextAt = state.totalClock
-        state.completionHints = ""
+        state.completionReport = { kind = "none" }
         if state.cfg.farmMode == 1 then
             if not check_abyss_unlocked() then
                 add_log("无法启动：日渡尘影（塑流圜影Ⅰ）尚未解锁，请先推进主线或切换日常委托方案")
@@ -3345,7 +3349,7 @@ local function step_auto_fill(dt)
     if missing <= 0 then
         state.autoFill = false
         state.running = false
-        state.completionHints = "自动挂机完成：全部图鉴的奇波主动技能任务已完成，没有待办"
+        state.completionReport = { kind = "all_done" }
         M.stop("恭喜！全部图鉴的奇波主动技能任务已完成！")
         return
     end
@@ -3381,22 +3385,17 @@ local function step_auto_fill(dt)
     end
 
     -- 自动挂机真正结束后才生成待办（只在「日志」页展示，不在扫描后常驻工作流页）
-    local finish_lines = { string.format("自动挂机完成：仍有 %d 种无小屋图鉴未补齐", missing) }
+    -- Lua 只返回结构化数据，显示文案由 C++ 按当前语言本地化
     local gift_names = {}
     for _, it in ipairs(state.catalogList) do
         if not it.isDone and it.noHouse and it.giftOnly then gift_names[#gift_names + 1] = it.name end
     end
-    if #gift_names > 0 then
-        finish_lines[#finish_lines + 1] = ""
-        finish_lines[#finish_lines + 1] = "【好感度 / 剧情任务】"
-        finish_lines[#finish_lines + 1] = table.concat(gift_names, "、")
-    end
-    if (state.hatchHintCount or 0) > 0 then
-        finish_lines[#finish_lines + 1] = ""
-        finish_lines[#finish_lines + 1] = "【可按蛋孵化（能捕捉的仍优先捕捉、能进化的优先进化）】"
-        finish_lines[#finish_lines + 1] = state.hatchHints or ""
-    end
-    state.completionHints = table.concat(finish_lines, "\n")
+    state.completionReport = {
+        kind = "todo",
+        missing = missing,
+        giftNames = gift_names,
+        hatch = (state.hatchHintCount or 0) > 0 and (state.hatchHintRows or {}) or {},
+    }
     add_log("自动挂机完成：还剩 " .. tostring(missing) .. " 种无小屋图鉴未补齐，待办清单见「日志」页")
     state.autoFill = false
     state.running = false
@@ -3539,9 +3538,7 @@ function M.get_snapshot_json()
         activeBatchDesc = batch_desc,
         autoFill = state.autoFill,
         autoCaptureWanted = state.autoFillCaptureWanted,
-        hatchHintCount = state.hatchHintCount or 0,
-        hatchHints = state.hatchHints or "",
-        completionHints = state.completionHints or "",
+        completionReport = state.completionReport or { kind = "none" },
         giftOnlyCount = state.summary.giftOnlyCount or 0,
         specialBossCount = state.summary.specialBossCount or 0,
         periodicBossCount = state.summary.periodicBossCount or 0,

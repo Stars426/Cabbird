@@ -3,7 +3,7 @@
   "locale": "zh-CN",
   "messages": {
     "window.title": "奇波技能图鉴自动机",
-    "plugin.description": "自动读取奇波图鉴与小屋库存，编排 3 槽位奇波工作流，支持日常委托（银光闪闪 Lv1）与日渡尘影（塑流圜影Ⅰ，高速一键重开）双方案自动释放主动战斗技能直至完成 50 次图鉴任务",
+    "plugin.description": "自动读取奇波图鉴与小屋库存，编排 3 槽位奇波工作流，支持日常委托（银光闪闪 Lv1）与日渡尘影（塑流圜影Ⅰ，高速一键重开）双方案自动释放主动战斗技能直至完成 50 次图鉴任务；图鉴可按「小屋没有」查看获取途径，挂机结束后列出缺口待办，自动进化与自动捕捉默认关闭",
     "tab.control": "总览与控制",
     "tab.workflow": "图鉴与工作流",
     "tab.debug": "单步测试与脚本",
@@ -105,6 +105,18 @@
     "acq.world_capture": "可捕捉",
     "acq.hatch_only": "只能孵化(需手孵)",
     "acq.egg": "蛋可补",
-    "acq.no_path": "无获取途径"
+    "acq.no_path": "无获取途径",
+    "hint.all_done": "自动挂机完成：全部图鉴的奇波主动技能任务已完成，没有待办",
+    "hint.remaining": "自动挂机完成：仍有 {0} 种无小屋图鉴未补齐",
+    "hint.gift_title": "【好感度 / 剧情任务】",
+    "hint.hatch_title": "【可按蛋孵化（能捕捉的仍优先捕捉、能进化的优先进化）】",
+    "hint.hatch_capturable_prefix": "【可捕捉，也可孵】",
+    "hint.egg_guaranteed": "{0}(必出{1})",
+    "hint.egg_chance": "{0}({1}%{2})",
+    "hint.egg_exchange": "，兑换获得",
+    "hint.hatch_more": " 共{0}种候选蛋",
+    "hint.hatch_held": "；袋中候选蛋{0}",
+    "hint.hatch_via_base": "（先孵基础形态再进化）",
+    "hint.list_sep": "、"
   }
 }

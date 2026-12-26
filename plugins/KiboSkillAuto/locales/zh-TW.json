@@ -3,7 +3,7 @@
   "locale": "zh-TW",
   "messages": {
     "window.title": "奇波技能圖鑑自動機",
-    "plugin.description": "自動讀取奇波圖鑑與小屋庫存，編排 3 槽位奇波工作流，支援日常委託（銀光閃閃 Lv1）與日渡塵影（塑流圜影Ⅰ，高速一鍵重開）雙方案自動釋放主動戰鬥技能直至完成 50 次圖鑑任務",
+    "plugin.description": "自動讀取奇波圖鑑與小屋庫存，編排 3 槽位奇波工作流，支援日常委託（銀光閃閃 Lv1）與日渡塵影（塑流圜影Ⅰ，高速一鍵重開）雙方案自動釋放主動戰鬥技能直至完成 50 次圖鑑任務；圖鑑可按「小屋沒有」查看獲取途徑，掛機結束後列出缺口待辦，自動進化與自動捕捉預設關閉",
     "tab.control": "總覽與控制",
     "tab.workflow": "圖鑑與工作流",
     "tab.debug": "單步測試與腳本",
@@ -105,6 +105,18 @@
     "acq.world_capture": "可捕捉",
     "acq.hatch_only": "只能孵化(需手孵)",
     "acq.egg": "蛋可補",
-    "acq.no_path": "無獲取途徑"
+    "acq.no_path": "無獲取途徑",
+    "hint.all_done": "自動掛機完成：全部圖鑑的奇波主動技能任務已完成，沒有待辦",
+    "hint.remaining": "自動掛機完成：仍有 {0} 種無小屋圖鑑未補齊",
+    "hint.gift_title": "【好感度 / 劇情任務】",
+    "hint.hatch_title": "【可按蛋孵化（能捕捉的仍優先捕捉、能進化的優先進化）】",
+    "hint.hatch_capturable_prefix": "【可捕捉，也可孵】",
+    "hint.egg_guaranteed": "{0}(必出{1})",
+    "hint.egg_chance": "{0}({1}%{2})",
+    "hint.egg_exchange": "，兌換獲得",
+    "hint.hatch_more": " 共{0}種候選蛋",
+    "hint.hatch_held": "；袋中候選蛋{0}",
+    "hint.hatch_via_base": "（先孵基礎形態再進化）",
+    "hint.list_sep": "、"
   }
 }
