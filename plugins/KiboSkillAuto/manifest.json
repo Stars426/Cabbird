@@ -5,7 +5,7 @@
   "description": "Reads Kibo catalog active-skill tasks and cottage storage, builds a 3-slot farming workflow (supports duplicate species), and automates active-skill casts via Daily Entrust Lv1 or Abyss Suliu I (independent formation + one-click retry) until 50 casts are complete. Also lists no-cottage catalogue entries with acquisition paths and offers opt-in auto-evolve / auto-capture (default off).",
   "author": "mayuzumi",
   "license": "AGPL-3.0-only",
-  "version": "1.0.1",
+  "version": "1.0.6",
   "entry": "plugin.dll",
   "api": {
     "major": 1,
@@ -61,6 +61,11 @@
     {
       "id": "cabbird.game-lifecycle",
       "minVersion": 1
+    },
+    {
+      "id": "cabbird.texture",
+      "minVersion": 1,
+      "optional": true
     }
   ],
   "capabilities": [
@@ -70,6 +75,7 @@
     "json",
     "scheduler",
     "storage",
-    "unity-il2cpp"
+    "unity-il2cpp",
+    "ui-texture"
   ]
 }

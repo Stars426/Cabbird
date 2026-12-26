@@ -368,20 +368,20 @@ end
 --------------------------------------------------------------------------------
 -- 状态存储
 --------------------------------------------------------------------------------
--- 大世界可自动捕捉物种：capture_points.generated.hpp 里有 kind=f 且 hasAppear=0 的固定点
--- 没在这个表里、又不能进化却能用蛋出的缺口，只做手孵提示，不自动孵化
+-- 大世界可自动捕捉物种：capture_points.generated.hpp 里有 kind=f 且 hasAppear=0 的固定点。
+-- 没在这个表里、又不能进化却能用蛋出的缺口，只做手孵提示，不自动孵化。
 local WORLD_CAPTURE_SPECIES = { [500001]=true, [500002]=true, [500003]=true, [500005]=true, [500006]=true, [500007]=true, [500023]=true, [500024]=true, [500025]=true, [500035]=true, [500037]=true, [500038]=true, [500040]=true, [500041]=true, [500043]=true, [500044]=true, [500045]=true, [500046]=true, [500047]=true, [500051]=true, [500052]=true, [500053]=true, [500057]=true, [500058]=true, [500064]=true, [500065]=true, [500066]=true, [500067]=true, [500068]=true, [500083]=true, [500084]=true, [500092]=true, [500093]=true, [500095]=true, [500096]=true, [500097]=true, [500098]=true, [500114]=true, [500115]=true, [500117]=true, [500118]=true, [500120]=true, [500126]=true, [500127]=true, [500129]=true, [500130]=true, [500132]=true, [500133]=true, [500134]=true, [500135]=true, [500138]=true, [500139]=true, [500140]=true, [500147]=true, [500148]=true, [500156]=true, [500157]=true, [500158]=true, [500164]=true, [500165]=true, [500166]=true, [500173]=true, [500174]=true, [500175]=true, [500179]=true, [500180]=true, [500181]=true, [500185]=true, [500186]=true, [500187]=true, [500206]=true, [500207]=true, [500208]=true, [500209]=true, [500213]=true, [500214]=true, [500215]=true, [500216]=true, [500220]=true, [500247]=true, [500248]=true, [500249]=true, [500254]=true, [500255]=true, [500256]=true, [500293]=true, [500294]=true, [500295]=true, [500313]=true, [500353]=true, [500354]=true, [500355]=true, [500357]=true, [500358]=true, [500360]=true, [500365]=true, [500366]=true, [500367]=true, [500368]=true, [500369]=true, [500370]=true, [500371]=true, [500399]=true, [500419]=true, [500420]=true, [500421]=true, [500467]=true, [500468]=true, [500469]=true, [500470]=true, [500516]=true, [500517]=true, [500518]=true, [500557]=true, [500558]=true, [500573]=true, [500574]=true, [500575]=true, [500576]=true, [500599]=true, [500600]=true, [500601]=true, [500605]=true, [500606]=true, [500713]=true, [500714]=true, [500715]=true, [500812]=true, [500813]=true, [500817]=true, [500818]=true, [500819]=true, [500820]=true, [500896]=true, [500897]=true, [500932]=true, [500933]=true }
--- 用户确认：以下大世界没有对应奇波、没有其他来源，只能孵蛋（或孵出基础形态后进化）
--- 图鉴编号 NO.1–9 / 157–158 / 166–167 / 176–186 / 190–195 / 198（不含 A 后缀变体）
+-- 用户确认：以下大世界没有对应奇波、没有其他来源，只能孵蛋（或孵出基础形态后进化）。
+-- 图鉴编号 NO.1–9 / 157–158 / 166–167 / 176–186 / 190–195 / 198（不含 A 后缀变体）。
 local HATCH_ONLY_SPECIES = { [500026]=true, [500054]=true, [500055]=true, [500056]=true, [500069]=true, [500070]=true, [500079]=true, [500080]=true, [500081]=true, [500110]=true, [500111]=true, [500167]=true, [500168]=true, [500244]=true, [500245]=true, [500246]=true, [500258]=true, [500259]=true, [500260]=true, [500261]=true, [500262]=true, [500263]=true, [500319]=true, [500320]=true, [500609]=true, [500610]=true, [500611]=true, [500764]=true, [500765]=true, [500766]=true, [500871]=true, [500020]=true}
 local EGG_ONLY_SPECIES = HATCH_ONLY_SPECIES
--- 用户说明：图鉴编号带 A/B 后缀的是好感度 / 剧情赠送奇波，不算大世界缺口，也不手孵
+-- 用户说明：图鉴编号带 A/B 后缀的是好感度 / 剧情赠送奇波，不算大世界缺口，也不手孵。
 local GIFT_ONLY_SPECIES = { [500072]=true, [500091]=true, [500296]=true, [500297]=true, [500298]=true, [500309]=true, [500356]=true, [500490]=true, [500544]=true, [500639]=true, [500747]=true, [500748]=true, [500750]=true, [500751]=true, [500752]=true, [500753]=true, [500754]=true, [500755]=true }
--- 用户补充：库库 / 火岩灵能抓（它们没有 f+appear0 的可抓点：库库 w、火岩灵是带条件 f）
+-- 用户补充：库库 / 火岩灵能抓（它们没有 f+appear0 的可抓点：库库 w、火岩灵是带条件 f）。
 local EXTRA_CAPTURE_SPECIES = { [500304]=true, [500211]=true }
--- 用户说明：NO.196 / NO.197 是特殊 Boss 奇波，每周只能星结一次，不走普通捕捉/孵蛋
+-- 用户说明：NO.196 / NO.197 是特殊 Boss 奇波，每周只能星结一次，不走普通捕捉/孵蛋。
 local SPECIAL_BOSS_SPECIES = { [500537]=true, [500364]=true }
--- 用户说明：NO.199 / NO.200 是周期 Boss 奇波，每周一 / 周四刷新，不走普通自动抓/手孵
+-- 用户说明：NO.199 / NO.200 是周期 Boss 奇波，每周一 / 周四刷新，不走普通自动抓/手孵。
 local PERIODIC_BOSS_SPECIES = { [500220]=true, [500313]=true }
 
 local state = {
@@ -876,7 +876,7 @@ local function extract_name_from_taskname(txt)
     return nil
 end
 
--- 图鉴编号（kibo_sources.json 的 codex）：用于严格按图鉴编号升序排班A/B 后缀变体同号
+-- 图鉴编号（kibo_sources.json 的 codex）：用于严格按图鉴编号升序排班。A/B 后缀变体同号。
 local PET_CODEX = {
     [500001]=56, [500002]=32, [500003]=33, [500004]=34, [500005]=20, [500006]=21, [500007]=22, [500020]=81,
     [500021]=82, [500022]=83, [500023]=12, [500024]=13, [500025]=146, [500026]=192, [500035]=39, [500037]=78,
@@ -915,7 +915,7 @@ local function build_workflow_from_list()
         end
     end
 
-    -- 按图鉴编号升序排队；固定一队三只不同图鉴（每槽一个物种）
+    -- 按图鉴编号升序排队；固定一队三只不同图鉴（每槽一个物种）。
     table.sort(pool, function(a, b)
         local ca, cb = PET_CODEX[a.petId] or 999999, PET_CODEX[b.petId] or 999999
         if ca ~= cb then return ca < cb end
@@ -952,7 +952,7 @@ local function build_workflow_from_list()
         end
 
         -- 跑 runs 轮后，本队里剩余最小的那个物种刚好满50；它的槽位下一批由后续编号补上，
-        -- 其余没满的物种继续留在队里（滚动窗口）
+        -- 其余没满的物种继续留在队里（滚动窗口）。
         local runs = 1e9
         for _, sl in ipairs(slots) do
             local r = math.ceil(sim[sl.petId])
@@ -1036,6 +1036,14 @@ local function get_egg_name(gtpl, cid)
     return name
 end
 
+local function get_formation_ctx()
+    local fmgr = gget("L_FormationManager")
+    if not fmgr then return nil, nil, nil end
+    local fType = pget(function() return fmgr:getCurFormationType() end) or 1
+    local fIdx = pget(function() return fmgr:getUsingTeamIndex(fType) end) or 1
+    return fmgr, fType, fIdx
+end
+
 function M.scan(quiet)
     local cstore = gget("L_CatalogStore")
     local pstore = gget("L_PetStore")
@@ -1063,6 +1071,7 @@ function M.scan(quiet)
     local by_pid = {} -- petId -> { idle = {}, working = 0, name = "" }
     local total_pets, idle_pets, working_pets = 0, 0, 0
     local pet_list = pget(function() return pstore:getPetList() end)
+    -- Never auto-evolve a pet that is currently in one of the three formation slots.
     local formation_guids = {}
     do
         local fmgr, fType, fIdx = get_formation_ctx()
@@ -1259,14 +1268,14 @@ function M.scan(quiet)
     end
     local no_path_cnt = 0
     for _, it in ipairs(list) do
-        -- 能捕捉的优先捕捉：不再要求蛋=0、可进化=0；所有大世界可抓的无小屋缺口先抓
+        -- 能捕捉的优先捕捉：不再要求蛋=0、可进化=0；所有大世界可抓的无小屋缺口先抓。
         if not it.isDone and it.noHouse and it.worldCapture and not it.giftOnly and not it.specialBoss and not it.periodicBoss then
             no_path_cnt = no_path_cnt + 1
         end
     end
 
-    -- 只能孵蛋（用户给的图鉴编号名单）：没小屋、当前不能进化时，只提示可手孵的蛋
-    -- 高阶形态追到基础形态的蛋：例 NO.3 萝冠灵狐 -> 小芽狐蛋
+    -- 只能孵蛋（用户给的图鉴编号名单）：没小屋、当前不能进化时，只提示可手孵的蛋。
+    -- 高阶形态追到基础形态的蛋：例 NO.3 萝冠灵狐 -> 小芽狐蛋。
     local HATCH_EGGS = {}
     for cid, pool in pairs(EGG_POOL or {}) do
         for pid, weight in pairs(pool) do
@@ -1542,14 +1551,6 @@ end
 --------------------------------------------------------------------------------
 -- 编队换宠 / 副本进出 / 切人放技能
 --------------------------------------------------------------------------------
-local function get_formation_ctx()
-    local fmgr = gget("L_FormationManager")
-    if not fmgr then return nil, nil, nil end
-    local fType = pget(function() return fmgr:getCurFormationType() end) or 1
-    local fIdx = pget(function() return fmgr:getUsingTeamIndex(fType) end) or 1
-    return fmgr, fType, fIdx
-end
-
 local function find_pet_slot(fmgr, fType, fIdx, guid)
     local target = tostring(guid)
     for s = 1, 3 do
@@ -2817,9 +2818,9 @@ end
 --------------------------------------------------------------------------------
 -- 公开接口
 --------------------------------------------------------------------------------
--- 自动进化：用游戏自己的 playEvolutionTimeline(guid) 把可进化到缺口目标的奇波升阶
--- playEvolutionTimeline 会打开 pagePetEvo 结算页；不点“继续”就会一直停在那里
--- 这里等它出现后直接请求关闭，再继续原有的 5 秒重扫
+-- 自动进化：用游戏自己的 playEvolutionTimeline(guid) 把可进化到缺口目标的奇波升阶。
+-- playEvolutionTimeline 会打开 pagePetEvo 结算页；不点“继续”就会一直停在那里。
+-- 这里等它出现后直接请求关闭，再继续原有的 5 秒重扫。
 local function close_evo_result_page()
     local pname = "pagePetEvo"
     local uim = pget(function() return CS.Azur.Gameplay.UI.UIManager end)
@@ -2898,9 +2899,9 @@ function M.evolve_missing_start()
     return M.evolve_missing_step()
 end
 
--- 自动孵化：getHomeBuildProductDataList 只返回已占用的条目
--- 满位时三个桩各 4 条；清空后该桩 list 变 0 条所以空位 = 4 - #list
--- 只从背包里 hatch_state==0（未排队、未孵化）且未锁定的蛋里，选池子含缺口目标的
+-- 自动孵化：getHomeBuildProductDataList 只返回已占用的条目。
+-- 满位时三个桩各 4 条；清空后该桩 list 变 0 条。所以空位 = 4 - #list。
+-- 只从背包里 hatch_state==0（未排队、未孵化）且未锁定的蛋里，选池子含缺口目标的。
 local kHatchSlotsPerHouse = 4
 local function hatch_free_slot(ps, hs)
     local okall, all = pcall(function() return hs:getAllCsHomeBuildData() end)
@@ -2934,7 +2935,7 @@ function M.hatch_missing_step()
     if type(state.catalogList) ~= "table" or #state.catalogList == 0 then M.scan(true) end
     local bld, freeSlots = hatch_free_slot(ps, hs)
     if state.hatchPending then
-        -- 放蛋请求到 UI 列表更新有延迟：等槽位占用增加后才允许下一发，避免以为还有空位连发
+        -- 放蛋请求到 UI 列表更新有延迟：等槽位占用增加后才允许下一发，避免以为还有空位连发。
         if freeSlots < (state.hatchLastFree or freeSlots) then
             state.hatchPending = false
             state.hatchPendingChecks = 0
@@ -3018,7 +3019,7 @@ local function auto_fill_missing_count()
 end
 
 -- 主循环没有可排班批次时调用：还有无小屋的未完成图鉴就转入 AUTO_FILL 阶段；
--- 没有缺口返回 false，让调用方按原流程停止
+-- 没有缺口返回 false，让调用方按原流程停止。
 function M.try_auto_fill_after_farm()
     if not state.autoFill then return false end
     if type(state.catalogList) ~= "table" or #state.catalogList == 0 then
@@ -3036,7 +3037,7 @@ function M.try_auto_fill_after_farm()
     return true
 end
 
--- C++ 的自动抓缺口循环停下时回调这里（无新可抓点 / 20 次无目标 / 扫描失败）
+-- C++ 的自动抓缺口循环停下时回调这里（无新可抓点 / 20 次无目标 / 扫描失败）。
 function M.on_auto_capture_done(reason)
     if not state.autoFill then return end
     state.autoFillCaptureWanted = false
@@ -3045,8 +3046,8 @@ function M.on_auto_capture_done(reason)
     add_log("自动挂机：自动抓缺口结束，检查是否获得可刷奇波")
 end
 
--- 自动抓缺口收尾：把扫描后出现的可进化缺口交给已有自动流程
--- 孵化不再自动接上（用户要求只提示手孵）
+-- 自动抓缺口收尾：把扫描后出现的可进化缺口交给已有自动流程。
+-- 孵化不再自动接上（用户要求只提示手孵）。
 function M.capture_followup()
     if state.running then return "running" end
     if type(state.catalogList) ~= "table" or #state.catalogList == 0 then
@@ -3354,12 +3355,12 @@ local function step_auto_fill(dt)
         return
     end
 
-    -- 能进化优先进化；进化没有可用的了，再去尝试大世界捕捉；最后才是手孵提示
+    -- 能进化优先进化；进化没有可用的了，再去尝试大世界捕捉；最后才是手孵提示。
     if state.evoAuto then
         state.autoFillEvoTried = true
         return
     end
-    if not state.autoFillEvoTried and (state.summary.evoCanFillCount or 0) > 0 then
+    if state.cfg.autoEvolve and not state.autoFillEvoTried and (state.summary.evoCanFillCount or 0) > 0 then
         state.autoFillEvoTried = true
         state.evoAuto = true
         state.evoTried = {}
@@ -3396,7 +3397,7 @@ local function step_auto_fill(dt)
         giftNames = gift_names,
         hatch = (state.hatchHintCount or 0) > 0 and (state.hatchHintRows or {}) or {},
     }
-    add_log("自动挂机完成：还剩 " .. tostring(missing) .. " 种无小屋图鉴未补齐，待办清单见「日志」页")
+    add_log("自动挂机完成：还剩 " .. tostring(missing) .. " 种无小屋图鉴未补齐，待办清单见「日志」页。")
     state.autoFill = false
     state.running = false
     local stop_msg = string.format("自动挂机结束：已尝试可补齐的缺口，仍有 %d 种奇波暂无获取途径", missing)
@@ -3594,14 +3595,14 @@ function M.get_catalog_tsv(view_mode, filter_kw)
         if ok then
             local acq = "-"
             if item.noHouse then
-if item.giftOnly then acq = "gift"
-elseif item.specialBoss then acq = "special_boss"
-elseif item.periodicBoss then acq = "periodic_boss"
-elseif item.acq == "evo" or item.acq == "evo+egg" then acq = "evo"
-elseif item.worldCapture then acq = item.eggSource and "world_capture_egg" or "world_capture"
-elseif item.hatchOnly then acq = "hatch_only"
-elseif item.eggCount > 0 then acq = "egg"
-else acq = "no_path" end
+                if item.giftOnly then acq = "gift"
+                elseif item.specialBoss then acq = "special_boss"
+                elseif item.periodicBoss then acq = "periodic_boss"
+                elseif item.acq == "evo" or item.acq == "evo+egg" then acq = "evo"
+                elseif item.worldCapture then acq = item.eggSource and "world_capture_egg" or "world_capture"
+                elseif item.hatchOnly then acq = "hatch_only"
+                elseif item.eggCount > 0 then acq = "egg"
+                else acq = "no_path" end
             end
             local no_path = (item.noHouse and not item.isDone and item.worldCapture and not item.giftOnly and not item.specialBoss and not item.periodicBoss) and 1 or 0
             lines[#lines + 1] = string.format("%s\t%d\t%d/%d\t%d\t%d\t%d\t%s\t%d",

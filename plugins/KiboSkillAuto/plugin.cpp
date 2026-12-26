@@ -7,6 +7,7 @@
 #include "cabbird/sdk/services/json.h"
 #include "cabbird/sdk/services/platform.h"
 #include "cabbird/sdk/services/ui.h"
+#include "cabbird/sdk/services/ui_resources.h"
 
 #include "embedded_lua.generated.hpp"
 #include "lua_bridge.hpp"
@@ -38,7 +39,7 @@ namespace native = cabbird::plugins::native;
 constexpr auto kPluginId = "mayuzumi.kibo-skill-auto";
 constexpr auto kPluginName = "Kibo Skill Auto";
 constexpr auto kPluginAuthor = "mayuzumi";
-constexpr auto kPluginVersion = "1.0.1";
+constexpr auto kPluginVersion = "1.0.6";
 constexpr auto kConfigId = "kibo-skill-auto-settings";
 constexpr std::uint32_t kConfigVersion = 1;
 constexpr auto kOverrideScriptPath = "override.lua";
@@ -46,7 +47,7 @@ constexpr auto kDungeonDiagPath = "dungeon_scan.txt";
 constexpr std::size_t kMaxOverrideBytes = 512u * 1024u;
 
 constexpr auto kSchema =
-    R"({"type":"object","required":["dungeonKeyword","dungeonIdOverride","enterMode","excludeWorking","swapDelay","enterWait","castDelay","exitWait","stallLimit"],"additionalProperties":false,"properties":{"farmMode":{"type":"integer","minimum":0,"maximum":1},"dungeonKeyword":{"type":"string","maxLength":120},"dungeonIdOverride":{"type":"integer","minimum":0,"maximum":2000000000},"enterMode":{"type":"integer","minimum":0,"maximum":3},"excludeWorking":{"type":"integer","minimum":0,"maximum":1},"autoEvolve":{"type":"integer","minimum":0,"maximum":1},"autoCapture":{"type":"integer","minimum":0,"maximum":1},"allowDuplicateSpecies":{"type":"integer","minimum":0,"maximum":1},"swapDelay":{"type":"number","minimum":0.05,"maximum":10.0},"enterWait":{"type":"number","minimum":0.10,"maximum":20.0},"castDelay":{"type":"number","minimum":0.02,"maximum":10.0},"exitWait":{"type":"number","minimum":0.20,"maximum":20.0},"stallLimit":{"type":"integer","minimum":1,"maximum":20},"showDebugTab":{"type":"integer","minimum":0,"maximum":1}}})";
+    R"({"type":"object","required":["dungeonKeyword","dungeonIdOverride","enterMode","excludeWorking","swapDelay","enterWait","castDelay","exitWait","stallLimit"],"additionalProperties":false,"properties":{"farmMode":{"type":"integer","minimum":0,"maximum":1},"dungeonKeyword":{"type":"string","maxLength":120},"dungeonIdOverride":{"type":"integer","minimum":0,"maximum":2000000000},"enterMode":{"type":"integer","minimum":0,"maximum":3},"excludeWorking":{"type":"integer","minimum":0,"maximum":1},"allowDuplicateSpecies":{"type":"integer","minimum":0,"maximum":1},"swapDelay":{"type":"number","minimum":0.05,"maximum":10.0},"enterWait":{"type":"number","minimum":0.10,"maximum":20.0},"castDelay":{"type":"number","minimum":0.02,"maximum":10.0},"exitWait":{"type":"number","minimum":0.20,"maximum":20.0},"stallLimit":{"type":"integer","minimum":1,"maximum":20},"showDebugTab":{"type":"integer","minimum":0,"maximum":1},"captureBall":{"type":"integer","minimum":0,"maximum":99999999},"allowedBalls":{"type":"integer","minimum":0,"maximum":1023},"ballList":{"type":"string","maxLength":512},"autoEvolve":{"type":"integer","minimum":0,"maximum":1},"autoCapture":{"type":"integer","minimum":0,"maximum":1}}})";
 
 struct Settings {
     int farmMode{0};  // 0=Daily Entrust (Lv1), 1=Abyss (Suliu I fast retry)
@@ -62,9 +63,18 @@ struct Settings {
     float exitWait{1.00f};
     std::uint32_t stallLimit{3};
     int showDebugTab{0};  // Default hidden; user can enable from Control tab.
+    std::uint32_t captureBall{0};  // 0 = automatic, else this star-knot card id
+    std::uint32_t allowedBalls{0};  // bit i = kCaptureCardIds[i] may be used by automatic choice; 0 = all allowed
+    std::string ballList;           // explicit allowed ids; when not empty it replaces allowedBalls
     int autoEvolve{0};  // default OFF: automatic evolution of missing catalogue entries
     int autoCapture{0}; // default OFF: automatic teleport/capture of missing entries
 };
+
+constexpr std::array<std::uint32_t, 10> kCaptureCardIds{
+    1000001, 1000002, 1000003, 1000004, 1000005, 1000006, 1000007, 1000008, 1000009, 1000091};
+constexpr std::array<const char*, 10> kCaptureCardNamesEn{
+    "Ordinary card", "Curious card", "Precious card", "Shining card", "Gilded card",
+    "Superb card", "Exquisite card", "Outstanding card", "Card 1000009", "Prismatic card"};
 
 std::string EscapeJsonString(std::string_view sv) {
     std::string out;
@@ -128,10 +138,10 @@ ScopeExit<Fn> MakeScopeExit(Fn f) noexcept {
 
 std::string SerializeSettings(const Settings& s) {
     const std::string kw = EscapeJsonString(s.dungeonKeyword);
-    char tail[384]{};
+    char tail[512]{};
     const int n = std::snprintf(
         tail, sizeof(tail),
-        R"(","dungeonIdOverride":%u,"enterMode":%d,"excludeWorking":%d,"allowDuplicateSpecies":%d,"swapDelay":%.2f,"enterWait":%.2f,"castDelay":%.2f,"exitWait":%.2f,"stallLimit":%u,"showDebugTab":%d,"autoEvolve":%d,"autoCapture":%d})",
+        R"(","dungeonIdOverride":%u,"enterMode":%d,"excludeWorking":%d,"allowDuplicateSpecies":%d,"swapDelay":%.2f,"enterWait":%.2f,"castDelay":%.2f,"exitWait":%.2f,"stallLimit":%u,"showDebugTab":%d,"autoEvolve":%d,"autoCapture":%d,"captureBall":%u,"allowedBalls":%u,"ballList":")",
         static_cast<unsigned>(s.dungeonIdOverride),
         std::clamp(s.enterMode, 0, 3),
         s.excludeWorking ? 1 : 0,
@@ -143,7 +153,9 @@ std::string SerializeSettings(const Settings& s) {
         static_cast<unsigned>(std::clamp(s.stallLimit, 1u, 20u)),
         s.showDebugTab ? 1 : 0,
         s.autoEvolve ? 1 : 0,
-        s.autoCapture ? 1 : 0);
+        s.autoCapture ? 1 : 0,
+        static_cast<unsigned>(std::min<std::uint32_t>(s.captureBall, 99999999u)),
+        static_cast<unsigned>(std::min<std::uint32_t>(s.allowedBalls, 1023u)));
     if (n <= 0 || static_cast<std::size_t>(n) >= sizeof(tail)) {
         return "{}";
     }
@@ -152,6 +164,8 @@ std::string SerializeSettings(const Settings& s) {
     out.append(s.farmMode ? R"({"farmMode":1,"dungeonKeyword":")" : R"({"farmMode":0,"dungeonKeyword":")");
     out.append(kw);
     out.append(tail, static_cast<std::size_t>(n));
+    out.append(EscapeJsonString(s.ballList));
+    out.append("\"}");
     return out;
 }
 
@@ -259,6 +273,13 @@ void ParseSettings(const CabbirdJsonServiceV1* json, std::string_view doc, Setti
     if (ReadJsonNumber(json, root.Raw(), "showDebugTab", d)) out.showDebugTab = (d != 0.0) ? 1 : 0;
     if (ReadJsonNumber(json, root.Raw(), "autoEvolve", d)) out.autoEvolve = (d != 0.0) ? 1 : 0;
     if (ReadJsonNumber(json, root.Raw(), "autoCapture", d)) out.autoCapture = (d != 0.0) ? 1 : 0;
+    if (ReadJsonNumber(json, root.Raw(), "captureBall", d) && d >= 0.0 && d <= 99999999.0) {
+        out.captureBall = static_cast<std::uint32_t>(d);
+    }
+    if (ReadJsonNumber(json, root.Raw(), "allowedBalls", d) && d >= 0.0 && d <= 1023.0) {
+        out.allowedBalls = static_cast<std::uint32_t>(d);
+    }
+    if (ReadJsonString(json, root.Raw(), "ballList", s) && s.size() <= 512) out.ballList = std::move(s);
 }
 
 struct WorkflowRow {
@@ -354,6 +375,7 @@ struct DisplaySnapshot {
     std::vector<WorkflowRow> workflow;
     std::vector<CatalogRow> catalog;
     std::vector<std::string> logs;
+    std::array<int, 10> captureBallCounts{};
 };
 
 std::vector<std::string> SplitLines(std::string_view text) {
@@ -443,10 +465,12 @@ struct Context {
     const CabbirdIl2CppServiceV1* il2cpp{};
     const CabbirdIl2CppServiceV2* il2cppV2{};
     const CabbirdGameLifecycleServiceV1* lifecycle{};
+    const CabbirdTextureServiceV1* textures{};
     ConfigSaveQueue saves;
 
     CabbirdGenerationHandleV1 window{};
     CabbirdGenerationHandleV1 cleanup{};
+    std::array<CabbirdGenerationHandleV1, 10> cardTextures{};
     std::atomic_bool running{false};
 
     std::mutex settings_mutex;
@@ -463,6 +487,8 @@ struct Context {
     bool show_guide{false};
     std::array<char, 128> dungeon_kw_buf{};
     std::array<char, 128> filter_kw_buf{};
+    std::array<char, 512> ball_list_buf{};
+    bool ball_list_init{false};
 
     // Queued actions from Draw -> GameUpdate
     std::mutex action_mutex;
@@ -832,6 +858,72 @@ int TeleportToMissingPoint(Context& c, const CabbirdIl2CppApiV2& api) {
     }
 }
 
+// 星结卡库存（BagManager.getItemNumByItemId），与 RouteCapture 的 CardCount 同一读取方式。
+std::int32_t CaptureCardCount(native::Runtime& r, std::uint32_t card) {
+    if (!card || card > static_cast<std::uint32_t>(INT32_MAX)) return 0;
+    auto* bag = r.Invoke(r.Method(native::kCaptureWorld, "get_BagMgr", "Azur.Gameplay.PlayerModule.BagManager", {}, true));
+    if (!bag) return 0;
+    auto id = static_cast<std::int32_t>(card);
+    return r.Value<std::int32_t>(r.Invoke(r.Method(r.Api().v1.il2cpp_object_get_class(bag),
+        "getItemNumByItemId", "System.Int32", {"System.Int32"}), bag, {&id}));
+}
+
+std::set<std::uint32_t> AllowedCaptureCards(const Settings& s) {
+    std::set<std::uint32_t> allowed;
+    if (!s.ballList.empty()) {
+        std::uint64_t value = 0;
+        bool digits = false;
+        for (const char ch : s.ballList) {
+            if (ch >= '0' && ch <= '9') {
+                value = value * 10 + static_cast<std::uint64_t>(ch - '0');
+                if (value > 4294967295ull) value = 4294967295ull;
+                digits = true;
+            } else if (digits) {
+                if (value > 0 && value <= INT32_MAX) allowed.insert(static_cast<std::uint32_t>(value));
+                value = 0;
+                digits = false;
+            }
+        }
+        if (digits && value > 0 && value <= INT32_MAX) allowed.insert(static_cast<std::uint32_t>(value));
+    } else {
+        for (std::size_t i = 0; i < kCaptureCardIds.size(); ++i)
+            if (s.allowedBalls & (1u << i)) allowed.insert(kCaptureCardIds[i]);
+    }
+    return allowed;
+}
+
+// 自动选卡：游戏当前选中的卡（在允许范围内且有库存）> 允许的卡里库存最多的；手动指定就用指定那张。
+std::uint32_t PickCaptureBall(native::Runtime& r, const Settings& s) {
+    const auto allowedCards = AllowedCaptureCards(s);
+    const auto allowed = [&](std::uint32_t id) { return id && (allowedCards.empty() || allowedCards.contains(id)); };
+    if (s.captureBall && allowed(s.captureBall) && CaptureCardCount(r, s.captureBall) > 0) return s.captureBall;
+    auto* manager = native::CaptureManager(r);
+    if (manager) {
+        const auto current = r.Value<std::uint32_t>(r.Invoke(r.Method(native::kCaptureManager,
+            "GetCurrentCatchBallId", "System.UInt32"), manager));
+        if (allowed(current) && CaptureCardCount(r, current) > 0) return current;
+    }
+    std::uint32_t best = 0;
+    int bestCount = 0;
+    const auto consider = [&](std::uint32_t id) {
+        if (!allowed(id)) return;
+        const int count = CaptureCardCount(r, id);
+        if (count > bestCount) { best = id; bestCount = count; }
+    };
+    for (const auto id : kCaptureCardIds) consider(id);
+    for (const auto id : allowedCards) consider(id);
+    return best;
+}
+
+void RefreshCaptureBallCounts(DisplaySnapshot& d, const CabbirdIl2CppApiV2& api) noexcept {
+    d.captureBallCounts.fill(0);
+    try {
+        native::Runtime r(api);
+        for (std::size_t i = 0; i < kCaptureCardIds.size(); ++i)
+            d.captureBallCounts[i] = CaptureCardCount(r, kCaptureCardIds[i]);
+    } catch (...) {}
+}
+
 bool AttemptCaptureNearby(Context& c, const CabbirdIl2CppApiV2& api) {
     if (c.capture && c.capture->Owned()) {
         Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-cap: a capture transaction is already active");
@@ -876,7 +968,17 @@ bool AttemptCaptureNearby(Context& c, const CabbirdIl2CppApiV2& api) {
         req.uuid = chosen->uuid;
         req.position = {chosen->position.x, chosen->position.y, chosen->position.z};
         req.radius = 25;
-        req.ball = 0;
+        std::uint32_t captureBall = 0;
+        {
+            Settings settings;
+            {
+                std::scoped_lock lock(c.settings_mutex);
+                settings = c.settings;
+            }
+            captureBall = PickCaptureBall(r, settings);
+        }
+        if (!captureBall) Log(c, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, "ksa-cap: no allowed star-knot card with stock; using the card selected in game");
+        req.ball = captureBall;
         req.waitSeconds = 12;
         req.requireCatchable = true;
         capture->Begin(r, req);
@@ -1142,6 +1244,7 @@ CabbirdStatusV1 CABBIRD_CALL GameUpdateWork(void* raw, const CabbirdIl2CppApiV2*
             c.refresh_timer = 0.0;
             const bool do_tables = force_tables || dirty_tbl;
             RefreshDisplayFromLua(c, *api, do_tables);
+            RefreshCaptureBallCounts(c.game_disp, *api);
             const bool want_auto_capture = c.game_disp.autoCaptureWanted;
             {
                 std::scoped_lock lock(c.display_mutex);
@@ -1791,6 +1894,83 @@ void DrawDebugTab(Context& c, const CabbirdUiServiceV1* ui, const DisplaySnapsho
         "script.export_hint", "Exported report (plugin storage): dungeon_scan.txt")));
 }
 
+void DrawCardsTab(Context& c, const CabbirdUiServiceV1* ui, const DisplaySnapshot& d) {
+    Settings cfg;
+    {
+        std::scoped_lock lock(c.settings_mutex);
+        cfg = c.settings;
+    }
+    bool changed = false;
+    const auto pick = [&](std::uint32_t id) {
+        if (cfg.captureBall != id) { cfg.captureBall = id; changed = true; }
+    };
+    if (!c.ball_list_init) { CopyToBuf(c.ball_list_buf.data(), c.ball_list_buf.size(), cfg.ballList); c.ball_list_init = true; }
+    ui->text_wrapped(ui->user, StringView(c.text.Text("cfg.capture_ball_hint",
+        "Automatic picks the card selected in game if it is allowed and in stock, otherwise the allowed card with the most stock. A manual card ID or a clicked card always uses that card.")));
+    ui->separator(ui->user);
+    ui->text(ui->user, StringView(c.text.Text("set.ball", "Card to use")));
+    {
+        const std::string label = c.text.Text("set.ball_auto", "Automatic") + "##ksa-cards-auto";
+        bool clicked = false;
+        if (ui->button_selected) clicked = ui->button_selected(ui->user, StringView(label), 0, 0, cfg.captureBall == 0 ? 1 : 0, 1) != 0;
+        else if (ui->button_enabled) clicked = ui->button_enabled(ui->user, StringView(label), 0, 0, 1) != 0;
+        if (clicked) pick(0);
+    }
+    if (ui->input_uint32) {
+        const auto before = cfg.captureBall;
+        if (ui->input_uint32(ui->user, StringView(c.text.Text("set.ball_id", "Manual star-knot card ID (0 = automatic)")),
+                             &cfg.captureBall, 1, 10)) {
+            cfg.captureBall = std::min<std::uint32_t>(cfg.captureBall, 99999999u);
+            if (cfg.captureBall != before) changed = true;
+        }
+    }
+    if (ui->begin_table && ui->table_next_row && ui->table_next_column && ui->end_table) {
+        if (ui->begin_table(ui->user, StringView("##ksa_card_choices"), 3, 0, 0, 0)) {
+            for (std::size_t i = 0; i < kCaptureCardIds.size(); ++i) {
+                if (i % 3 == 0) ui->table_next_row(ui->user);
+                ui->table_next_column(ui->user);
+                if (c.textures && c.cardTextures[i].id)
+                    static_cast<void>(c.textures->draw(c.textures->user, c.cardTextures[i], 64, 64, 0xffffffffu));
+                const std::string key = "card." + std::to_string(kCaptureCardIds[i]);
+                const std::string name = c.text.Text(key.c_str(), kCaptureCardNamesEn[i]);
+                const std::string label = name + " x" + std::to_string(d.captureBallCounts[i]) + "##ksa-cards-" + std::to_string(kCaptureCardIds[i]);
+                bool clicked = false;
+                if (ui->button_selected) clicked = ui->button_selected(ui->user, StringView(label), 0, 0, cfg.captureBall == kCaptureCardIds[i] ? 1 : 0, 1) != 0;
+                else if (ui->button_enabled) clicked = ui->button_enabled(ui->user, StringView(label), 0, 0, 1) != 0;
+                if (clicked) pick(kCaptureCardIds[i]);
+            }
+            ui->end_table(ui->user);
+        }
+    }
+    ui->separator(ui->user);
+    ui->text(ui->user, StringView(c.text.Text("set.allowed", "Allowed for automatic card choice (none ticked = all allowed)")));
+    if (ui->input_text) {
+        if (ui->input_text(ui->user, StringView(c.text.Text("set.ball_list", "Allowed star-knot card IDs (empty uses the checkboxes)")),
+                           c.ball_list_buf.data(), c.ball_list_buf.size(), 0)) {
+            cfg.ballList = c.ball_list_buf.data();
+            changed = true;
+        }
+    }
+    for (std::size_t i = 0; i < kCaptureCardIds.size(); ++i) {
+        if (i % 3 != 0 && ui->same_line) ui->same_line(ui->user, 0.0f, 8.0f);
+        int on = (cfg.allowedBalls >> i) & 1u;
+        const std::string key = "card." + std::to_string(kCaptureCardIds[i]);
+        const std::string label = c.text.Text(key.c_str(), kCaptureCardNamesEn[i]) + "##ksa-allow-" + std::to_string(kCaptureCardIds[i]);
+        if (ui->checkbox(ui->user, StringView(label), &on)) {
+            cfg.allowedBalls = on ? (cfg.allowedBalls | (1u << i)) : (cfg.allowedBalls & ~(1u << i));
+            changed = true;
+        }
+    }
+    if (changed) {
+        {
+            std::scoped_lock lock(c.settings_mutex);
+            c.settings = cfg;
+        }
+        c.config_dirty.store(true);
+        c.saves.Queue(SerializeSettings(cfg));
+    }
+}
+
 void CABBIRD_CALL Draw(void* raw, const CabbirdUiServiceV1* ui) noexcept {
     auto& c = *static_cast<Context*>(raw);
     try {
@@ -1824,6 +2004,10 @@ void CABBIRD_CALL Draw(void* raw, const CabbirdUiServiceV1* ui) noexcept {
                         auto end_item_guard = MakeScopeExit([ui]() noexcept { ui->end_tab_item(ui->user); });
                         DrawWorkflowTab(c, ui, d);
                     }
+                    if (ui->begin_tab_item(ui->user, StringView(c.text.Text("tab.cards", "Star-knot cards")), nullptr, 0, 1)) {
+                        auto end_item_guard = MakeScopeExit([ui]() noexcept { ui->end_tab_item(ui->user); });
+                        DrawCardsTab(c, ui, d);
+                    }
                     if (ui->begin_tab_item(ui->user, StringView(c.text.Text("tab.log", "Logs & To-do")), nullptr, 0, 1)) {
                         auto end_item_guard = MakeScopeExit([ui]() noexcept { ui->end_tab_item(ui->user); });
                         DrawLogTab(c, ui, d);
@@ -1848,6 +2032,10 @@ CabbirdStatusV1 CABBIRD_CALL Load(const CabbirdHostApiV1* host, void** output) n
         auto c = std::make_unique<Context>(host);
         c->core = Host(host).Query<CabbirdCoreServiceV1>(CABBIRD_CORE_SERVICE_V1_ID).get();
         c->ui = Host(host).Query<CabbirdUiServiceV1>(CABBIRD_UI_SERVICE_V1_ID).get();
+        {
+            auto* textures = Host(host).Query<CabbirdTextureServiceV1>(CABBIRD_TEXTURE_SERVICE_V1_ID).get();
+            if (textures && textures->request && textures->release && textures->state && textures->draw) c->textures = textures;
+        }
         c->windows = Host(host).Query<CabbirdWindowServiceV1>(CABBIRD_WINDOW_SERVICE_V1_ID).get();
         c->config = Host(host).Query<CabbirdConfigServiceV1>(CABBIRD_CONFIG_SERVICE_V1_ID).get();
         c->json = Host(host).Query<CabbirdJsonServiceV1>(CABBIRD_JSON_SERVICE_V1_ID).get();
@@ -1913,6 +2101,16 @@ CabbirdStatusV1 CABBIRD_CALL Start(void* raw) noexcept {
         const auto win_res = c.windows->register_window(c.windows->user, &spec, &c.window);
         if (!Succeeded(win_res)) return win_res;
 
+        if (c.textures) {
+            for (std::size_t i = 0; i < kCaptureCardIds.size(); ++i) {
+                const auto file = "assets/cards/" + std::to_string(kCaptureCardIds[i]) + ".png";
+                CabbirdTextureRequestV1 texture{sizeof(texture)};
+                texture.relative_path = StringView(file);
+                texture.format = CABBIRD_TEXTURE_FORMAT_V1_AUTO;
+                if (!Succeeded(c.textures->request(c.textures->user, &texture, &c.cardTextures[i]))) c.cardTextures[i] = {};
+            }
+        }
+
         const auto clean_res = c.lifecycle->register_stop_cleanup(c.lifecycle->user, Cleanup, &c, &c.cleanup);
         if (!Succeeded(clean_res)) {
             if (c.window.id && c.windows && c.windows->release_window) {
@@ -1938,6 +2136,12 @@ CabbirdStatusV1 CABBIRD_CALL Stop(void* raw, std::uint32_t) noexcept {
             c.cleanup = {};
         }
         static_cast<void>(c.saves.Flush());
+        if (c.textures) {
+            for (auto& texture : c.cardTextures) {
+                if (texture.id) static_cast<void>(c.textures->release(c.textures->user, texture));
+                texture = {};
+            }
+        }
         if (c.window.id && c.windows && c.windows->release_window) {
             static_cast<void>(c.windows->release_window(c.windows->user, c.window));
             c.window = {};
