@@ -457,6 +457,7 @@
     "set.work_keep_special": "保留特殊個體",
     "set.work_keep_rare": "保留稀有種",
     "work.release_custom": "這次執行裡沒達標的，只按上面的「資質保底」和勾選的保護條件保留，其餘放生；遊戲鎖定、在崗工作、資質未讀到的仍保留",
+    "set.release_keep_rank": "放生時按資質保留的最低等級",
     "release.reason.rank_floor": "{0} 資質及以上"
   }
 }

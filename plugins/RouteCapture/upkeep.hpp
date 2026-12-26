@@ -5,7 +5,7 @@
 // never more of them than the run caught.
 // A kibo is kept when the game protects it (locked, bound, on duty, marked), when it is special
 // (shiny, color variant, astral) or a rare species, when a comprehension was fed fruit, or when any
-// comprehension reaches S. With the work rules a capture of a ticked work kibo is judged by its
+// comprehension reaches S, or the configured release rank floor (S/SS/SSS). With the work rules a capture of a ticked work kibo is judged by its
 // work score first: at the mark it is kept, below it the rules above decide. Unless told to release
 // those, they are only listed. A score that cannot be read always keeps the kibo. Cards are made with the quick production of L_ProductStore.
 #include "cabbird/plugin_support/native_reply.hpp"
@@ -48,6 +48,7 @@ public:
         int keepRank{7};         // below-mark work captures: aptitude floor to keep (7 = S, 8 = SS, 9 = SSS)
         bool keepSpecial{true};  // keep special individuals among them
         bool keepRare{true};     // keep rare species among them
+        int releaseKeepRank{7};  // aptitude floor to keep when releasing this run's captures (7 = S, 8 = SS, 9 = SSS)
     };
     void Bind(const cabbird::sdk::Localizer& text) noexcept { text_ = &text; }
     // A new run: the kibo already in storage are never released.
@@ -268,7 +269,7 @@ private:
         const bool keepSpecial = !workJudge || rules.keepSpecial;
         const bool keepRare = !workJudge || rules.keepRare;
         const bool keepFruit = !workJudge;  // 本次新抓的工作奇波不会带喂果标记
-        const int rankFloor = workJudge ? rules.keepRank : static_cast<int>(kRankS);
+        const int rankFloor = workJudge ? rules.keepRank : rules.releaseKeepRank;
         if (keepSpecial && (r.Read<std::int32_t>(pet, "special", "Protocal.Cs.PetSpecialType") > 0 ||
                             r.Read<std::uint32_t>(pet, "color", "System.UInt32") > 0 ||
                             flag("GetIsFlash") || flag("GetIsColor") || flag("GetIsSpecial")))
@@ -288,11 +289,15 @@ private:
         }
         if (!count) return std::string{};
         if (keepFruit && fruit) return T("release.reason.fruit", "fed fruit");
-        if (best >= static_cast<std::uint32_t>(rankFloor)) {
+        // Clamp here at the irreversible release decision: an invalid floor must never turn
+        // the aptitude guarantee off (all SSS released) or name a grade that is not compared.
+        const int floor = (rankFloor >= 1 && rankFloor <= 9) ? rankFloor : static_cast<int>(kRankS);
+        if (best >= static_cast<std::uint32_t>(floor)) {
             static const char* const names[] = {"F", "E", "D", "C", "B", "A", "S", "SS", "SSS"};
-            const char* nm = names[rankFloor - 1];
-            if (rankFloor == static_cast<int>(kRankS)) return T("release.reason.rank", "S aptitude or better");
+            const char* nm = names[floor - 1];
+            if (floor == static_cast<int>(kRankS)) return T("release.reason.rank", "S aptitude or better");
             return F("release.reason.rank_floor", "{0} aptitude or better", {nm});
+        }
         }
         return std::nullopt;
     }

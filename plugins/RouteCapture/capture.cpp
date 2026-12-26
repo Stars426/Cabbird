@@ -68,7 +68,7 @@ constexpr bool kRoute = false;
 constexpr std::string_view kContract = "sakuya.capture.v1", kId = "sakuya.capture", kName = "Capture",
                            kConfigId = "capture-settings", kWindowId = "azur-capture";
 #endif
-constexpr std::string_view kVersion = route_capture::kWorkKibo ? "0.1.1" : route_capture::kBossKibo ? "0.1.0" : "0.4.4";
+constexpr std::string_view kVersion = route_capture::kWorkKibo ? "0.1.1" : route_capture::kBossKibo ? "0.1.0" : "0.4.5";
 // The builds whose stops come from a fixed choice instead of the route planner and the name lists.
 constexpr bool kFixedRoute = route_capture::kWorkKibo || route_capture::kBossKibo;
 constexpr std::string_view kAuthor = route_capture::kWorkKibo ? "Sakuya, Lienchu" : "Sakuya";
@@ -189,6 +189,7 @@ Json Schema() {
         properties["workKeepRare"] = ToggleSchema();
         properties["workPicks"] = {{"type", "array"}, {"maxItems", kMaximumWorkPicks}, {"items", IntegerSchema(1, kMaximumWorkPick)}};
     }
+    schema["properties"]["releaseKeepRank"] = IntegerSchema(7, 9);
     if constexpr (route_capture::kBossKibo) {
         auto& properties = schema["properties"];
         properties["bossRounds"] = IntegerSchema(1, 99);
@@ -210,7 +211,7 @@ Json Schema() {
         "scanGapSeconds", "scanBatch", "captureLimit", "releaseCaught", "craftQuick", "craftItem", "tpLoadSeconds", "shinyPrismatic",
         "tpRetries", "tpRetryGap", "smallWindow", "dualMap", "mineMap", "mineOres",
         "minePause", "mapTrip", "mapSettle", "mapTimeout", "mapArrive",
-        "mineSettle", "mineTimeout", "mineArrive"};
+        "mineSettle", "mineTimeout", "mineArrive", "releaseKeepRank"};
     auto& required = schema["required"];
     std::erase_if(required.get_ref<Json::array_t&>(), [&](const Json& key) {
         return std::find(std::begin(added), std::end(added), key.get<std::string>()) != std::end(added);
@@ -239,7 +240,7 @@ bool Valid(const Settings& s) {
         s.routeElement > 9 || s.routeKinds < 1 || s.routeKinds > 15 || s.purpose < 0 || s.purpose > 1 ||
         s.routeFamilies.size() > kMaximumRouteFamilies || s.killTargets.size() > kMaximumTargets ||
         s.routeAction < 0 || s.routeAction > 1 || s.idleMineReturn < 5 || s.idleMineReturn > 120 ||
-        s.releaseThreshold < 0 || s.releaseThreshold > 600 || s.craftThreshold < 0 ||
+        s.releaseThreshold < 0 || s.releaseThreshold > 600 || s.releaseKeepRank < 7 || s.releaseKeepRank > 9 || s.craftThreshold < 0 ||
         s.craftThreshold > kMaximumCraftThreshold || s.releaseCommand.size() > 512 || s.craftCommand.size() > 512 ||
         s.releaseTalents.size() > 32 || s.dexLimit < 1 || s.dexLimit > 20 ||
         s.spotAttempts < 1 || s.spotAttempts > 100 || !Range(s.spotStagger, 0.1, 10) ||
@@ -2937,6 +2938,16 @@ void DrawOther(Context& c) {
     Check(c, c.w.Text("set.hide_damage_text", "Hide damage numbers while capturing"), s.hideDamageText);
     Check(c, c.w.Text("set.skip_month_card", "Skip the month card animation and reward window while capturing"), s.skipMonthCard);
     Check(c, c.w.Text("set.release_caught", "Release this run's ordinary captures"), s.releaseCaught);
+    if (s.releaseCaught) {
+        Text(c, c.w.Text("set.release_keep_rank", "Aptitude kept when releasing"));
+        struct ReleaseRankChoice { int rank; const char* label; };
+        static const ReleaseRankChoice kReleaseRanks[] = {{7, "S"}, {8, "SS"}, {9, "SSS"}};
+        for (const auto& choice : kReleaseRanks) {
+            SameLine(c);
+            const std::string label = std::string(choice.label) + "##release-keep-rank" + std::to_string(choice.rank);
+            if (Selected(c, label, s.releaseKeepRank == choice.rank)) s.releaseKeepRank = choice.rank;
+        }
+    }
     Check(c, c.w.Text("set.auto_enter", "Enter the game automatically"), s.autoEnter);
     Check(c, c.w.Text("set.auto_release", "Release selected kibo when storage is full"), s.autoRelease);
     if (s.autoRelease || s.killOnFull)

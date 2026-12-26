@@ -411,6 +411,8 @@
     "boss.live": "本图在场首领：计划点 {0} 个（{1} 个还在等刷新），当日首领 {2} 个，目录外首领 {3} 个",
     "boss.god": "巡回时无敌（不受伤害）",
     "map.halo": "夏露露村",
-    "map.number": "地图 {0}"
+    "map.number": "地图 {0}",
+    "set.release_keep_rank": "放生时按资质保留的最低等级",
+    "release.reason.rank_floor": "{0} 资质及以上"
   }
 }

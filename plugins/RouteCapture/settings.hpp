@@ -99,6 +99,7 @@ struct Settings {
     int scanBatch{4};           // creatures read per frame while scanning
     int captureLimit{0};        // stop after this many captures in one run, 0 = no limit
     int releaseCaught{0};       // release this run's ordinary captures with the game's own request
+    int releaseKeepRank{7};     // releasing: lowest aptitude to keep (7 = S, 8 = SS, 9 = SSS)
     int craftQuick{1};          // card crafting uses the game's quick production
     std::uint32_t craftItem{0}; // card to craft, 0 = the card in use
     int dualMap{kBossKibo ? 1 : 0};  // stops: rounds alternate between the two large maps
@@ -243,6 +244,7 @@ void VisitSettings(Self& settings, Visitor&& field) {
     field("scanBatch", settings.scanBatch);
     field("captureLimit", settings.captureLimit);
     field("releaseCaught", settings.releaseCaught);
+    field("releaseKeepRank", settings.releaseKeepRank);
     field("craftQuick", settings.craftQuick);
     field("craftItem", settings.craftItem);
     field("dualMap", settings.dualMap);

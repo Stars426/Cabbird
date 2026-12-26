@@ -411,6 +411,8 @@
     "boss.live": "本圖在場首領：計畫點 {0} 個（{1} 個還在等刷新），當日首領 {2} 個，目錄外首領 {3} 個",
     "boss.god": "巡迴時無敵（不受傷害）",
     "map.halo": "夏露露村",
-    "map.number": "地圖 {0}"
+    "map.number": "地圖 {0}",
+    "set.release_keep_rank": "放生時按資質保留的最低等級",
+    "release.reason.rank_floor": "{0} 資質及以上"
   }
 }
