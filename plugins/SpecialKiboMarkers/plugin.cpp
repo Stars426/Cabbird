@@ -33,6 +33,9 @@ constexpr std::array kFields{"m_MainScreenOuterDistanceSqr", "m_MainScreenHudDis
 // Native ScreenUI is selected between the inner and outer squared thresholds.
 // A negative inner threshold keeps even nearby targets in the screen-guide list.
 constexpr std::array kDistances{std::numeric_limits<float>::max(), -1.0f};
+// Kibo map.collisionMask (profiles/jp/unity-build-profiles.json: map.collisionMask = 2101249).
+// RouteCapture / ExplorationTools / PlayerTeleport compatibility profiles carry the same value.
+constexpr std::int32_t kMapCollisionMask = 0x201001;
 
 CabbirdStatusV1 Status(std::uint32_t code) noexcept { return {code, 0, {}}; }
 template<class T> const T* Query(const CabbirdHostApiV1* host, std::string_view id) {
@@ -131,9 +134,10 @@ struct Context {
     bool teleportLeftDown{}; // Render input edge latch.
     ScanPanel panel;
     bool saveFailed{}; // Render only
+    bool mapTeleportSaveFailed{}; // Render only
     std::unique_ptr<special_kibo::MapScan> scan;
     const CabbirdCoreServiceV1* core{};
-    const CabbirdIl2CppServiceV1* il2cpp{};
+    const CabbirdIl2CppServiceV2* il2cpp{};
     const CabbirdUnityMetadataServiceV1* metadata{};
     const CabbirdGameLifecycleServiceV1* lifecycle{};
     const CabbirdUiServiceV1* ui{};
@@ -338,6 +342,10 @@ void PollMapTeleportInput(Context& c) noexcept {
     if (!c.mapTeleport.load()) { c.teleportLeftDown = false; return; }
     CabbirdInputSnapshotV1 snapshot{sizeof(snapshot)};
     if (!Succeeded(c.input->snapshot(c.input->user, &snapshot))) return;
+    if ((snapshot.capture_flags & (CABBIRD_INPUT_CAPTURE_V1_MOUSE | CABBIRD_INPUT_CAPTURE_V1_KEYBOARD)) != 0) {
+        c.teleportLeftDown = (snapshot.mouse_buttons & 1u) != 0;
+        return;
+    }
     const bool left = (snapshot.mouse_buttons & 1u) != 0;
     const bool clicked = left && !c.teleportLeftDown;
     c.teleportLeftDown = left;
@@ -403,7 +411,7 @@ void TickMapTeleport(Context& c, const Runtime& runtime) noexcept {
         azur::Vec3 destination{};
         float search{};
         c.mapCursor.Resolve(m, c.mapMover, true, destination, search);
-        if (!c.mapGround.Bound()) c.mapGround.Bind(m, 2101249);
+        if (!c.mapGround.Bound()) c.mapGround.Bind(m, kMapCollisionMask);
         c.mapGround.Start(m, c.mapMover, c.mapHold, destination, false, search, 10.f);
         c.teleportBusy.store(true);
         const auto x = std::to_string(destination.x), y = std::to_string(destination.y), z = std::to_string(destination.z);
@@ -419,16 +427,18 @@ void TickMapTeleport(Context& c, const Runtime& runtime) noexcept {
     }
 }
 CabbirdStatusV1 CABBIRD_CALL GameWork(void* user, const CabbirdIl2CppApiV2* apiV2) noexcept {
- auto& c = *static_cast<Context*>(user);
- try {
- if (!apiV2 || apiV2->struct_size < sizeof(*apiV2) || apiV2->v1.api_version != 1)
- return Status(CABBIRD_STATUS_V1_UNAVAILABLE);
- const auto* api = &apiV2->v1;
- const Runtime runtime(*api);
+    auto& c = *static_cast<Context*>(user);
+    try {
+        if (!apiV2 || apiV2->struct_size < sizeof(*apiV2) || apiV2->v1.api_version != 1)
+            return Status(CABBIRD_STATUS_V1_UNAVAILABLE);
+        const auto* api = &apiV2->v1;
+        const Runtime runtime(*api);
         const bool running = c.running.load();
         if (!running) {
             StopMapTeleport(c, runtime);
             const auto scanStatus = c.scan->Cleanup(runtime);
+            if (special_kibo_map::HasOverlay(c.mapOverlay))
+                special_kibo_map::DestroyRoot(runtime, c.mapOverlay);
             Object* current{};
             // The captured owner can be restored even when the world getter is unavailable.
             if (c.owner && c.getManager && !runtime.Invoke(c.getManager, nullptr, nullptr, &current)) current = nullptr;
@@ -445,8 +455,8 @@ CabbirdStatusV1 CABBIRD_CALL GameWork(void* user, const CabbirdIl2CppApiV2* apiV
         const bool resolved = c.bound && runtime.Invoke(c.getManager, nullptr, nullptr, &manager);
         const bool ok = resolved && Apply(c, runtime, manager);
         if (c.bound && !ok) LogApply(c);
-    UpdateScan(c, runtime, ok ? manager : nullptr);
- special_kibo_map::Update(runtime, apiV2, c.mapOverlay);
+        UpdateScan(c, runtime, ok ? manager : nullptr);
+        special_kibo_map::Update(runtime, apiV2, c.mapOverlay, c.core, &c.text);
         TickMapTeleport(c, runtime);
         return ok ? Ok() : Status(CABBIRD_STATUS_V1_FAILED);
     } catch (...) { return Status(CABBIRD_STATUS_V1_FAILED); }
@@ -455,10 +465,11 @@ CabbirdStatusV1 CABBIRD_CALL Cleanup(void* user) noexcept {
     try {
         auto& c = *static_cast<Context*>(user);
         c.running.store(false);
-        if (!c.owner && (!c.scan || c.scan->Stopped()) && !c.teleportBusy.load()) return Ok();
- const auto* il2cpp2 = reinterpret_cast<const CabbirdIl2CppServiceV2*>(c.il2cpp);
- if (!il2cpp2->with_runtime_v2) return Status(CABBIRD_STATUS_V1_UNAVAILABLE);
- const auto status = il2cpp2->with_runtime_v2(c.il2cpp->user, GameWork, &c);
+        if (!c.owner && (!c.scan || c.scan->Stopped()) && !c.teleportBusy.load() &&
+            !special_kibo_map::HasOverlay(c.mapOverlay))
+            return Ok();
+        if (!c.il2cpp || !c.il2cpp->with_runtime_v2) return Status(CABBIRD_STATUS_V1_UNAVAILABLE);
+        const auto status = c.il2cpp->with_runtime_v2(c.il2cpp->user, GameWork, &c);
         if (!Succeeded(status)) {
             const auto detail = BindingFailure("cleanup", status);
             if (detail != c.reportedCleanupError) {
@@ -478,8 +489,8 @@ void CABBIRD_CALL Update(void* user, double) noexcept {
         if (!c.running.load() || now < c.nextUpdate) return;
         c.nextUpdate = now + std::chrono::milliseconds(c.scan && c.scan->InProgress() ? 0 : (c.mapTeleport.load() ? 16 : 100));
         PollMapTeleportInput(c);
- const auto* il2cpp2 = reinterpret_cast<const CabbirdIl2CppServiceV2*>(c.il2cpp);
- if (!il2cpp2->with_runtime_v2 || !Succeeded(il2cpp2->with_runtime_v2(c.il2cpp->user, GameWork, &c))) {
+        if (!c.il2cpp || !c.il2cpp->with_runtime_v2 ||
+            !Succeeded(c.il2cpp->with_runtime_v2(c.il2cpp->user, GameWork, &c))) {
             c.targets.store(-1);
             if (c.panel.Read().phase == ScanPhase::Queued) c.panel.Publish({ScanPhase::RequestFailed});
         }
@@ -509,14 +520,16 @@ void CABBIRD_CALL Draw(void* user, const CabbirdUiServiceV1*) noexcept {
         }
         int mapTeleport = c.mapTeleport.load() ? 1 : 0;
         if (ui->checkbox(ui->user, StringView(c.text.Text("option.map-teleport", "Big map click teleport (Alt + Left click)")), &mapTeleport)) {
-            c.saveFailed = !c.config.Queue({{"autoScan", automatic != 0}, {"mapTeleport", mapTeleport != 0}});
-            if (!c.saveFailed) {
+            c.mapTeleportSaveFailed = !c.config.Queue({{"autoScan", automatic != 0}, {"mapTeleport", mapTeleport != 0}});
+            if (!c.mapTeleportSaveFailed) {
                 c.mapTeleport.store(mapTeleport != 0);
                 if (!mapTeleport) c.teleportClick.store(false);
             }
         }
         if (c.saveFailed) ui->text_wrapped(ui->user, StringView(c.text.Text(
             "error.save", "Could not save the scan setting, try again")));
+        if (c.mapTeleportSaveFailed) ui->text_wrapped(ui->user, StringView(c.text.Text(
+            "error.save-map-teleport", "Could not save the big map teleport setting, try again")));
         const auto snapshot = c.panel.Read();
         const bool busy = snapshot.Busy();
         if (ui->button_enabled(ui->user, StringView(c.text.Text("action.scan", "Scan once (F9)")), 0, 0, !busy))
@@ -635,7 +648,10 @@ CabbirdStatusV1 CABBIRD_CALL Load(const CabbirdHostApiV1* host, void** output) n
         c = std::make_unique<Context>(host);
         stage = "services";
         c->core = Query<CabbirdCoreServiceV1>(host, CABBIRD_CORE_SERVICE_V1_ID);
-        c->il2cpp = Query<CabbirdIl2CppServiceV1>(host, CABBIRD_IL2CPP_SERVICE_V1_ID);
+        const auto il2cpp = Host(host).Query<CabbirdIl2CppServiceV2>(
+            CABBIRD_IL2CPP_SERVICE_V2_ID, CABBIRD_IL2CPP_SERVICE_V2_VERSION);
+        c->il2cpp = il2cpp && il2cpp->struct_size >= sizeof(CabbirdIl2CppServiceV2) && il2cpp->with_runtime_v2
+            ? il2cpp.get() : nullptr;
         c->metadata = Query<CabbirdUnityMetadataServiceV1>(host, CABBIRD_UNITY_METADATA_SERVICE_V1_ID);
         c->lifecycle = Query<CabbirdGameLifecycleServiceV1>(host, CABBIRD_GAME_LIFECYCLE_SERVICE_V1_ID);
         const auto ui = Host(host).Query<CabbirdUiServiceV1>(CABBIRD_UI_SERVICE_V1_ID);
@@ -647,7 +663,7 @@ CabbirdStatusV1 CABBIRD_CALL Load(const CabbirdHostApiV1* host, void** output) n
         c->player = Query<CabbirdUnityPlayerServiceV1>(host, CABBIRD_UNITY_PLAYER_SERVICE_V1_ID);
         c->motion = Query<CabbirdUnityPlayerMotionServiceV1>(host, CABBIRD_UNITY_PLAYER_MOTION_SERVICE_V1_ID);
         if (!c->core || !c->core->log || !c->core->read_memory || !c->core->write_memory ||
-            !c->il2cpp || !c->il2cpp->with_runtime ||
+            !c->il2cpp || !c->il2cpp->with_runtime_v2 ||
             !c->metadata || !c->metadata->resolve_method || !c->metadata->resolve_instance_field ||
             !c->lifecycle || !c->lifecycle->register_stop_cleanup || !c->lifecycle->unregister_stop_cleanup ||
             !c->ui || !c->ui->text || !c->ui->text_wrapped || !c->ui->checkbox || !c->ui->button_enabled || !c->ui->same_line ||
@@ -703,7 +719,8 @@ CabbirdStatusV1 CABBIRD_CALL Stop(void* user, std::uint32_t) noexcept {
         c.running.store(false);
         const bool saved = c.config.Stop();
         // The host invokes Cleanup in Game before this Lifecycle callback.
-        if (c.owner || (c.scan && !c.scan->Stopped())) return Status(CABBIRD_STATUS_V1_FAILED);
+        if (c.owner || (c.scan && !c.scan->Stopped()) || special_kibo_map::HasOverlay(c.mapOverlay))
+            return Status(CABBIRD_STATUS_V1_FAILED);
         const auto status = c.lifecycle->unregister_stop_cleanup(c.lifecycle->user, c.cleanup);
         if (!Succeeded(status) && status.code != CABBIRD_STATUS_V1_NOT_FOUND) return status;
         c.cleanup = {};

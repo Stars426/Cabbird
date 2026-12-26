@@ -40,6 +40,10 @@
     "option.map-teleport": "大地圖點擊傳送（Alt + 左鍵）",
     "log.map-teleport-start": "大地圖傳送：前往 ({0}, {1}, {2})",
     "log.map-teleport-complete": "大地圖傳送：已抵達",
-    "log.map-teleport-failed": "大地圖傳送失敗：{0}"
+    "log.map-teleport-failed": "大地圖傳送失敗：{0}",
+    "error.save-map-teleport": "無法儲存大地圖傳送設定，請重試",
+    "log.map-overlay-node-limit": "特殊奇波標記：大地圖節點數 {0} 超過上限 {1}，已截斷",
+    "log.map-overlay-hud-limit": "特殊奇波標記：HUD 後備目標數 {0} 超過上限 {1}，已截斷",
+    "log.map-overlay-copy-failed": "特殊奇波標記：HUD 後備列表複製失敗（{0}），已略過"
   }
 }

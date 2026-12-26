@@ -1,12 +1,15 @@
 #pragma once
 
 #include "cabbird/sdk/il2cpp.hpp"
+#include "cabbird/sdk/localization.hpp"
+#include "cabbird/sdk/services/core.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace special_kibo_map {
@@ -18,13 +21,36 @@ struct Vec3 { float x, y, z; };
 struct Vec2 { float x, y; };
 
 struct OverlayState {
-    Object* page{};
-    Object* root{};
+    // Both objects survive across with_runtime callbacks only through GC handles.
+    CabbirdIl2CppGCHandleV1 pageHandle{};
+    CabbirdIl2CppGCHandleV1 rootHandle{};
     std::size_t iconCount{};
     std::uint64_t nextRefresh{};
 };
 
-inline void Debug(std::string_view) noexcept {}
+inline bool HasOverlay(const OverlayState& state) noexcept {
+    return state.pageHandle != nullptr || state.rootHandle != nullptr;
+}
+
+// Bounded work for the big-map node and HUD fallback lists.
+constexpr int kMaxOverlayTargets = 4096;
+// 60 px at imgScale=1; clamped so a tiny or bogus scale cannot create gigantic map icons.
+constexpr float kIconBaseSize = 60.0f;
+constexpr float kMinIconSize = 4.0f;
+constexpr float kMaxIconSize = 256.0f;
+
+inline void LogOverlay(const CabbirdCoreServiceV1* core, const cabbird::sdk::Localizer* text,
+                       std::string_view key, std::string_view fallback,
+                       std::initializer_list<std::string_view> args = {}) noexcept {
+    if (!core || !core->log || !text) return;
+    try {
+        const std::string message = args.size()
+            ? text->Format(key, fallback, std::span<const std::string_view>(args.begin(), args.size()))
+            : text->Text(key, fallback);
+        core->log(core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING,
+                  CabbirdStringViewV1{message.data(), message.size()});
+    } catch (...) {}
+}
 
 inline Object* Call(const Runtime& r, const Method* method, Object* self = nullptr, void** args = nullptr) noexcept {
     if (!method) return nullptr;
@@ -58,10 +84,14 @@ inline bool FieldValue(const Runtime& r, Object* object, const char* name, T& va
 }
 
 inline int UnboxInt(const Runtime& r, Object* boxed) noexcept {
-    return boxed ? *static_cast<const int*>(r.Functions().il2cpp_object_unbox(boxed)) : 0;
+    if (!boxed) return 0;
+    const auto* value = static_cast<const int*>(r.Functions().il2cpp_object_unbox(boxed));
+    return value ? *value : 0;
 }
 inline float UnboxFloat(const Runtime& r, Object* boxed) noexcept {
-    return boxed ? *static_cast<const float*>(r.Functions().il2cpp_object_unbox(boxed)) : 0.0f;
+    if (!boxed) return 0.0f;
+    const auto* value = static_cast<const float*>(r.Functions().il2cpp_object_unbox(boxed));
+    return value ? *value : 0.0f;
 }
 
 inline Object* FindOpenBigMap(const Runtime& r) noexcept {
@@ -78,17 +108,33 @@ inline Object* FindOpenBigMap(const Runtime& r) noexcept {
     return nullptr;
 }
 
-inline void DestroyRoot(const Runtime& r, OverlayState& state) noexcept {
-    if (state.root) {
-        if (auto* objectClass = r.FindClassAnyImage("UnityEngine", "Object")) {
-            if (auto* destroy = r.FindMethodBySignature(objectClass, "Destroy", {"UnityEngine.Object"})) {
-                void* args[]{state.root};
-                CallVoid(r, destroy, nullptr, args);
-            }
+inline void DestroyObject(const Runtime& r, Object* object) noexcept {
+    if (!object) return;
+    if (auto* objectClass = r.FindClassAnyImage("UnityEngine", "Object")) {
+        if (auto* destroy = r.FindMethodBySignature(objectClass, "Destroy", {"UnityEngine.Object"})) {
+            void* args[]{object};
+            CallVoid(r, destroy, nullptr, args);
         }
     }
-    state.root = nullptr;
-    state.page = nullptr;
+}
+
+struct DestroyGuard {
+    const Runtime& runtime;
+    Object* object{};
+    bool keep{};
+    ~DestroyGuard() noexcept { if (!keep) DestroyObject(runtime, object); }
+};
+
+inline void DestroyRoot(const Runtime& r, OverlayState& state) noexcept {
+    const auto& api = r.Functions();
+    if (state.rootHandle) {
+        Object* root = api.il2cpp_gchandle_get_target(state.rootHandle);
+        if (root) DestroyObject(r, root);
+        api.il2cpp_gchandle_free(state.rootHandle);
+    }
+    if (state.pageHandle) api.il2cpp_gchandle_free(state.pageHandle);
+    state.rootHandle = nullptr;
+    state.pageHandle = nullptr;
     state.iconCount = 0;
 }
 
@@ -116,7 +162,8 @@ inline Object* AddImage(const Runtime& r, Object* gameObject) noexcept {
     return Call(r, add, gameObject, args);
 }
 
-inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, OverlayState& state, Object* page) noexcept {
+inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, OverlayState& state, Object* page,
+                       const CabbirdCoreServiceV1* core, const cabbird::sdk::Localizer* text) noexcept {
     const auto& api = r.Functions();
     Object* data = FieldObject(r, page, "mapData");
     Object* layer = FieldObject(r, page, "m_entityNode");
@@ -144,13 +191,20 @@ inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, Overlay
             auto* getCount = r.FindMethodBySignature(api.il2cpp_object_get_class(list), "get_Count", {});
             auto* getItem = r.FindMethodBySignature(api.il2cpp_object_get_class(list), "get_Item", {"System.Int32"});
             int count = getCount ? UnboxInt(r, Call(r, getCount, list)) : 0;
+            if (count < 0) count = 0;
+            if (count > kMaxOverlayTargets) {
+                const std::string seen = std::to_string(count);
+                const std::string cap = std::to_string(kMaxOverlayTargets);
+                LogOverlay(core, text, "log.map-overlay-node-limit",
+                    "Special Kibo Markers: big map returned {0} special nodes; capped at {1}", {seen, cap});
+                count = kMaxOverlayTargets;
+            }
             for (int i = 0; getItem && i < count; ++i) {
                 void* indexArgs[]{&i};
                 Object* node = Call(r, getItem, list, indexArgs);
                 Vec3 world{};
                 if (node && FieldValue(r, node, "configPos", world)) positions.push_back(world);
             }
-            if (count > 0) Debug("bigmap node count=" + std::to_string(count));
         }
     }
     if (positions.empty()) {
@@ -166,37 +220,51 @@ inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, Overlay
                     auto* kcc = api.il2cpp_object_get_class(keys);
                     auto* getKC = r.FindMethodBySignature(kcc, "get_Count", {});
                     int kc = getKC ? UnboxInt(r, Call(r, getKC, keys)) : 0;
-                    if (kc > 0 && kc < 64) {
+                    if (kc < 0) kc = 0;
+                    if (kc > kMaxOverlayTargets) {
+                        const std::string seen = std::to_string(kc);
+                        const std::string cap = std::to_string(kMaxOverlayTargets);
+                        LogOverlay(core, text, "log.map-overlay-hud-limit",
+                            "Special Kibo Markers: HUD fallback returned {0} targets; capped at {1}", {seen, cap});
+                        kc = kMaxOverlayTargets;
+                    }
+                    if (kc > 0) {
                         auto* intCls = r.FindClassAnyImage("System", "Int32");
                         auto* arr = (api2 && intCls) ? api2->il2cpp_array_new(intCls, static_cast<size_t>(kc)) : nullptr;
                         auto* copy = r.FindMethodBySignature(kcc, "CopyTo", {"System.Int32[]", "System.Int32"});
                         std::int32_t start{};
                         if (arr && copy) {
                             void* ca[]{arr, &start};
-                            CallVoid(r, copy, keys, ca);
-                            int len = kc;
-                            std::vector<int> ids(static_cast<size_t>(kc), 0);
-                            auto* marshalCls = r.FindClassAnyImage("System.Runtime.InteropServices", "Marshal");
-                            auto* marshalCopy = marshalCls ? r.FindMethodBySignature(marshalCls, "Copy",
-                                {"System.Int32[]", "System.Int32", "System.IntPtr", "System.Int32"}) : nullptr;
-                            auto dest = reinterpret_cast<std::uintptr_t>(ids.data());
-                            void* ma[]{arr, &start, &dest, &len};
-                            if (marshalCopy) CallVoid(r, marshalCopy, nullptr, ma);
-                            auto* hudClass = api.il2cpp_object_get_class(hud);
-                            auto* getTarget = r.FindMethodBySignature(hudClass, "TryGetMainScreenTipsTarget",
-                                {"System.Int32", "UnityEngine.Vector3&", "System.Int32&",
-                                 "Lens.Gameplay.Modules.Azur.WorldHud.SpecialMonsterHudManager.EMainScreenTipsState&"});
-                            for (int id : ids) {
-                                Vec3 pos{};
-                                std::int32_t typeValue{};
-                                std::int32_t stateValue{};
-                                void* ha[]{&id, &pos, &typeValue, &stateValue};
-                                Object* ok{};
-                                bool got = getTarget && r.Invoke(getTarget, hud, ha, &ok) && ok;
-                                if (got && std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z)) {
-                                    positions.push_back(pos);
-                                    Debug("hud target id=" + std::to_string(id) + " pos=" + std::to_string(pos.x) + "," +
-                                          std::to_string(pos.y) + "," + std::to_string(pos.z));
+                            if (!CallVoid(r, copy, keys, ca)) {
+                                LogOverlay(core, text, "log.map-overlay-copy-failed",
+                                    "Special Kibo Markers: HUD fallback copy failed ({0}); skipped", {"CopyTo"});
+                            } else {
+                                int len = kc;
+                                std::vector<int> ids(static_cast<size_t>(kc), 0);
+                                auto* marshalCls = r.FindClassAnyImage("System.Runtime.InteropServices", "Marshal");
+                                auto* marshalCopy = marshalCls ? r.FindMethodBySignature(marshalCls, "Copy",
+                                    {"System.Int32[]", "System.Int32", "System.IntPtr", "System.Int32"}) : nullptr;
+                                auto dest = reinterpret_cast<std::uintptr_t>(ids.data());
+                                void* ma[]{arr, &start, &dest, &len};
+                                if (!marshalCopy || !CallVoid(r, marshalCopy, nullptr, ma)) {
+                                    LogOverlay(core, text, "log.map-overlay-copy-failed",
+                                        "Special Kibo Markers: HUD fallback copy failed ({0}); skipped", {"Marshal.Copy"});
+                                } else {
+                                    auto* hudClass = api.il2cpp_object_get_class(hud);
+                                    auto* getTarget = r.FindMethodBySignature(hudClass, "TryGetMainScreenTipsTarget",
+                                        {"System.Int32", "UnityEngine.Vector3&", "System.Int32&",
+                                         "Lens.Gameplay.Modules.Azur.WorldHud.SpecialMonsterHudManager.EMainScreenTipsState&"});
+                                    for (int id : ids) {
+                                        Vec3 pos{};
+                                        std::int32_t typeValue{};
+                                        std::int32_t stateValue{};
+                                        void* ha[]{&id, &pos, &typeValue, &stateValue};
+                                        Object* ok{};
+                                        bool got = getTarget && r.Invoke(getTarget, hud, ha, &ok) && ok;
+                                        if (got && std::isfinite(pos.x) && std::isfinite(pos.y) && std::isfinite(pos.z)) {
+                                            positions.push_back(pos);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -205,11 +273,11 @@ inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, Overlay
             }
         } catch (...) {}
     }
-    Debug("bigmap targets=" + std::to_string(positions.size()) + " mapId=" + std::to_string(mapId));
     if (positions.empty()) return true;
 
     auto* root = MakeGameObject(r, api2, "Cabbird.SpecialKiboMapIcons");
     if (!root) return false;
+    DestroyGuard root_guard{r, root};
     auto* getTransform = r.FindMethodBySignature(api.il2cpp_object_get_class(root), "get_transform", {});
     Object* rootTransform = Call(r, getTransform, root);
     if (!rootTransform) return false;
@@ -234,7 +302,7 @@ inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, Overlay
     if (!setSize || !setPos || !setPreserve || !loadSprite) return false;
 
     const std::string spritePath = "Assets/Arts/UI/Icon/MapNode/tex_icon_mapnode_specialqibo.png";
-    float size = 60.0f / imgScale;
+    const float size = std::clamp(kIconBaseSize / imgScale, kMinIconSize, kMaxIconSize);
     Vec2 iconSize{size, size};
     bool preserve = true;
     std::int32_t loadMode{};
@@ -247,6 +315,7 @@ inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, Overlay
         if (!local || !std::isfinite(local->x) || !std::isfinite(local->y)) continue;
         auto* icon = MakeGameObject(r, api2, "Cabbird.SpecialKiboMapIcon");
         if (!icon) continue;
+        DestroyGuard icon_guard{r, icon};
         auto* image = AddImage(r, icon);
         auto* getRect = image ? r.FindMethodBySignature(api.il2cpp_object_get_class(image),
             "get_rectTransform", {}) : nullptr;
@@ -272,37 +341,45 @@ inline bool BuildIcons(const Runtime& r, const CabbirdIl2CppApiV2* api2, Overlay
         auto* spriteString = api.il2cpp_string_new(spritePath.c_str());
         bool atlas{};
         void* loadArgs[]{spriteString, &atlas, &loadMode, nullptr};
-        CallVoid(r, loadSprite, image, loadArgs);
+        if (!CallVoid(r, loadSprite, image, loadArgs)) continue;
+        icon_guard.keep = true;
         ++made;
     }
-    state.root = root;
-    state.page = page;
+    if (made <= 0) return false;
+    const auto rootHandle = api.il2cpp_gchandle_new(root, false);
+    if (!rootHandle) return false;
+    state.rootHandle = rootHandle;
     state.iconCount = static_cast<std::size_t>(made);
-    state.nextRefresh = GetTickCount64() + 1000;
-    Debug("created icon nodes=" + std::to_string(made));
-    return made > 0;
+    root_guard.keep = true;
+    return true;
 }
 
-inline void Update(const Runtime& r, const CabbirdIl2CppApiV2* api2, OverlayState& state) noexcept {
+inline void Update(const Runtime& r, const CabbirdIl2CppApiV2* api2, OverlayState& state,
+                   const CabbirdCoreServiceV1* core, const cabbird::sdk::Localizer* text) noexcept {
     const auto now = GetTickCount64();
+    const auto& api = r.Functions();
     Object* page = FindOpenBigMap(r);
     if (!page) {
-        if (now >= state.nextRefresh) {
-            Debug("probe: PageBigMap not found");
-            state.nextRefresh = now + 2000;
-        }
-        if (state.root) DestroyRoot(r, state);
+        if (HasOverlay(state)) DestroyRoot(r, state);
         return;
     }
-    if (state.page != page && !state.root) Debug("probe: PageBigMap found");
-    if (state.root && state.page == page) return;
-    if (state.page == page && now < state.nextRefresh) return;
-    if (state.root) DestroyRoot(r, state);
+    if (state.pageHandle) {
+        Object* heldPage = api.il2cpp_gchandle_get_target(state.pageHandle);
+        if (heldPage == page) {
+            if (state.rootHandle && api.il2cpp_gchandle_get_target(state.rootHandle)) return;
+            if (now < state.nextRefresh) return;
+        }
+        DestroyRoot(r, state);
+    } else if (state.rootHandle) {
+        DestroyRoot(r, state);
+    }
+
+    const auto pageHandle = api.il2cpp_gchandle_new(page, false);
+    if (!pageHandle) return;
+    state.pageHandle = pageHandle;
     bool built = false;
-    try { built = BuildIcons(r, api2, state, page); }
+    try { built = BuildIcons(r, api2, state, page, core, text); }
     catch (...) {}
-    state.page = page;
-    state.nextRefresh = now + (state.root ? 5000 : 2000);
-    if (!built) state.nextRefresh = now + 2000;
+    state.nextRefresh = now + (built ? 5000 : 2000);
 }
 }  // namespace special_kibo_map

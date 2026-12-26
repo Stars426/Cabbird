@@ -40,6 +40,10 @@
     "option.map-teleport": "大地图点击传送（Alt + 左键）",
     "log.map-teleport-start": "大地图传送：前往 ({0}, {1}, {2})",
     "log.map-teleport-complete": "大地图传送：已到达",
-    "log.map-teleport-failed": "大地图传送失败：{0}"
+    "log.map-teleport-failed": "大地图传送失败：{0}",
+    "error.save-map-teleport": "无法保存大地图传送设置，请重试",
+    "log.map-overlay-node-limit": "特殊奇波标记：大地图节点数 {0} 超过上限 {1}，已截断",
+    "log.map-overlay-hud-limit": "特殊奇波标记：HUD 后备目标数 {0} 超过上限 {1}，已截断",
+    "log.map-overlay-copy-failed": "特殊奇波标记：HUD 后备列表复制失败（{0}），已跳过"
   }
 }
