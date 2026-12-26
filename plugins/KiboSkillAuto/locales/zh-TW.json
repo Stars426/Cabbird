@@ -96,6 +96,15 @@
     "log.completion_title": "自動掛機完成提示：",
     "log.completion_empty": "還沒有完成提示，點「開始自動掛機」並在結束後，這裡會列出未完成奇波需要做的好感度/劇情任務或可孵的蛋",
     "cfg.auto_evolve": "自動進化缺失圖鑑（預設關）",
-    "cfg.auto_capture": "自動傳送/捕捉缺失奇波（預設關）"
+    "cfg.auto_capture": "自動傳送/捕捉缺失奇波（預設關）",
+    "acq.gift": "好感度/劇情贈送",
+    "acq.special_boss": "特殊Boss（每週星結1次，也可孵蛋）",
+    "acq.periodic_boss": "週期Boss（每週一/週四刷新，也可孵蛋）",
+    "acq.evo": "可進化",
+    "acq.world_capture_egg": "可捕捉，也可孵",
+    "acq.world_capture": "可捕捉",
+    "acq.hatch_only": "只能孵化(需手孵)",
+    "acq.egg": "蛋可補",
+    "acq.no_path": "無獲取途徑"
   }
 }

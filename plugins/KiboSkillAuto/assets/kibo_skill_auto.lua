@@ -3597,14 +3597,14 @@ function M.get_catalog_tsv(view_mode, filter_kw)
         if ok then
             local acq = "-"
             if item.noHouse then
-                if item.giftOnly then acq = "好感度/剧情赠送"
-                elseif item.specialBoss then acq = "特殊Boss（每周星结1次，也可孵蛋）"
-                elseif item.periodicBoss then acq = "周期Boss（每周一/周四刷新，也可孵蛋）"
-                elseif item.acq == "evo" or item.acq == "evo+egg" then acq = "可进化"
-                elseif item.worldCapture then acq = item.eggSource and "可捕捉，也可孵" or "可捕捉"
-                elseif item.hatchOnly then acq = "只能孵化(需手孵)"
-                elseif item.eggCount > 0 then acq = "蛋可补"
-                else acq = "无获取途径" end
+if item.giftOnly then acq = "gift"
+elseif item.specialBoss then acq = "special_boss"
+elseif item.periodicBoss then acq = "periodic_boss"
+elseif item.acq == "evo" or item.acq == "evo+egg" then acq = "evo"
+elseif item.worldCapture then acq = item.eggSource and "world_capture_egg" or "world_capture"
+elseif item.hatchOnly then acq = "hatch_only"
+elseif item.eggCount > 0 then acq = "egg"
+else acq = "no_path" end
             end
             local no_path = (item.noHouse and not item.isDone and item.worldCapture and not item.giftOnly and not item.specialBoss and not item.periodicBoss) and 1 or 0
             lines[#lines + 1] = string.format("%s\t%d\t%d/%d\t%d\t%d\t%d\t%s\t%d",

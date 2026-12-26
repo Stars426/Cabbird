@@ -1573,7 +1573,20 @@ void DrawWorkflowTab(Context& c, const CabbirdUiServiceV1* ui, const DisplaySnap
                 if (ui->table_next_column(ui->user)) ui->text(ui->user, StringView(r.remaining));
                 if (ui->table_next_column(ui->user)) ui->text(ui->user, StringView(r.idle));
                 if (ui->table_next_column(ui->user)) ui->text(ui->user, StringView(r.working));
-                if (ui->table_next_column(ui->user)) ui->text(ui->user, StringView(r.acq));
+                if (ui->table_next_column(ui->user)) {
+                    // Lua returns a stable key; localize here (zh-CN / zh-TW / English fallback).
+                    const std::string& k = r.acq;
+                    if (k == "gift") ui->text(ui->user, StringView(c.text.Text("acq.gift", "Gift / story")));
+                    else if (k == "special_boss") ui->text(ui->user, StringView(c.text.Text("acq.special_boss", "Special boss (weekly star knot x1; also hatchable)")));
+                    else if (k == "periodic_boss") ui->text(ui->user, StringView(c.text.Text("acq.periodic_boss", "Periodic boss (refreshes Monday/Thursday; also hatchable)")));
+                    else if (k == "evo") ui->text(ui->user, StringView(c.text.Text("acq.evo", "Evolvable")));
+                    else if (k == "world_capture_egg") ui->text(ui->user, StringView(c.text.Text("acq.world_capture_egg", "Capturable, also hatchable")));
+                    else if (k == "world_capture") ui->text(ui->user, StringView(c.text.Text("acq.world_capture", "Capturable")));
+                    else if (k == "hatch_only") ui->text(ui->user, StringView(c.text.Text("acq.hatch_only", "Hatch only (manual hatch)")));
+                    else if (k == "egg") ui->text(ui->user, StringView(c.text.Text("acq.egg", "Egg supply")));
+                    else if (k == "no_path") ui->text(ui->user, StringView(c.text.Text("acq.no_path", "No known source")));
+                    else ui->text(ui->user, StringView(k));
+                }
             }
         }
     }
